@@ -63,8 +63,8 @@ ol#stops{list-style:none;margin:0;padding:0}
 .links a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:8px;background:var(--lime);color:#0b2b24;font-weight:600;text-decoration:none}
 .drop{border:2px dashed var(--line);border-radius:10px;padding:12px;display:grid;gap:6px;font-size:14px;color:var(--soft)}.drop.over{border-color:var(--coral)}.drop input{font-size:16px;color:var(--ink)}
 .bm{display:inline-flex;gap:6px;margin-top:6px}.bm button{min-height:44px;font-size:14px;padding:0 12px}
-.rv{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--line)}
-.rv img{width:64px;height:64px;object-fit:cover;border-radius:6px;background:var(--panel)}
+.rv{display:block;padding:10px 0;border-top:1px solid var(--line)}
+.rv img{display:block;width:100%;max-height:260px;object-fit:contain;border-radius:6px;background:var(--panel);margin-bottom:8px}.rv small{display:block;margin-bottom:4px}
 .rv input{margin-bottom:6px}.rv details{font-size:13px;color:var(--soft)}.rv pre{white-space:pre-wrap;margin:4px 0 0;font:13px/1.4 ui-monospace,monospace}
 .dest{font-size:14px;color:var(--acc);font-weight:600}
 .pin{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#fff;font:700 13px Inter,sans-serif;border:2px solid #fff;box-shadow:0 1px 4px #0006}
@@ -102,7 +102,7 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:13px}
    <div>
      <label for="pics">Importar fotos das etiquetas</label>
      <div id="drop" class="drop"><input type="file" id="pics" accept="image/*" multiple><span>Escolha várias fotos de uma vez, da galeria ou dos arquivos, ou arraste para cá.</span></div>
-     <small>Leio o destinatário e o endereço de cada foto e mostro abaixo para você conferir. Foto de perto, reta e com luz funciona melhor.</small>
+     <small>Leio o destinatário e o endereço de cada foto e mostro abaixo para você conferir. Funciona melhor com a etiqueta inteira na foto, de perto, reta, com luz e sem tremer.</small>
    </div>
    <div id="review" hidden>
      <h3 style="font-size:20px;margin-bottom:8px">Etiquetas lidas</h3>
@@ -147,7 +147,7 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:13px}
   </div>
  </div>
 </section>
-<footer class="band">Mapa e busca de endereços: OpenStreetMap (Nominatim), CEP: ViaCEP, trajeto: OSRM. São serviços gratuitos com limite de uso, por isso a busca vai devagar, um endereço por segundo, e guarda o que já achou neste navegador. Os tempos são estimativas.</footer>
+<footer class="band">Mapa e busca de endereços: OpenStreetMap (Nominatim), lista de ruas da cidade: OpenStreetMap (Overpass), CEP: ViaCEP, trajeto: OSRM. São serviços gratuitos com limite de uso, por isso a busca vai devagar, um endereço por segundo, e guarda o que já achou neste navegador. Os tempos são estimativas.</footer>
 
 <script id="core">
 {
@@ -166,7 +166,7 @@ function parseLine(line,city){
   const bm=raw.match(/\bbairro:?\s+([^,;\-]+)/i); if(bm){bairro=bm[1].trim(); raw=raw.replace(bm[0],' ')}
   let parts=raw.split(/\s*[,;]\s*|\s+[-–]\s+|\s*\|\s*/).map(s=>s.trim()).filter(Boolean);
   const cn=norm(city);
-  parts=parts.filter(p=>{const n=norm(p).replace(/\/[a-z]{2}$/,'');return !(/^[A-Za-z]{2}$/.test(p)||(cn&&n===cn)||/^brasil$/i.test(p))});
+  parts=parts.filter(p=>{const n=norm(p).replace(/\/[a-z]{2}$/,'');return !(/^[A-Za-z]{2}$/.test(p)||(cn&&n===cn)||/^brasil$/i.test(p)||ESTN.has(n))});
   let rua='',numero='',comp=[],rest=[];
   for(const p of parts){
     if(!rua && (STREET.test(p)||(!/^\d/.test(p)&&!COMP.test(p)&&rest.length===0&&!numero))){
@@ -254,44 +254,120 @@ function gmLinks(start,seq,back){
     from=dest;i+=chunk.length}
   return out}
 const PHONE=/(tel|telefone|fone|cel|celular)\b|\(?\b\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b/i;
-const STOP=/(remetente|^de\s*:|pedido|order|rastreio|tracking|peso|weight|volume|nota fiscal|nf-?e|data de|codigo|shopee|xpress|spx|mercado ?envios|coleta)/;
-function joinAddr(lines){let out='';for(const l of lines){if(!out)out=l;else if(/[,\-–]$/.test(out))out+=' '+l;else out+=', '+l}return out.replace(/\s*,\s*,/g,',').replace(/\s+/g,' ').trim()}
+const STOP=/(remetente|^de\s*:|\b\w?[ae]?d[iíl1]do\s*[:;]|^pedido|order|rastreio|tracking|peso|weight|volume|nota fiscal|nf-?e|data de|codigo|mercado ?envios|coleta|envio previsto)/;
+const HDR=/(destinat|estinat|stinat|tinatar|recebedor|^para\s*:)/;
+const BAIRRO=/(^|\s)b?a[i1l]rr?o\s*[:;.]?\s+(.+)$/i;
+const CEPL=/^\W{0,3}c?e?p\s*[:;.]/i;
+const ESTADOS={ac:'acre',al:'alagoas',ap:'amapa',am:'amazonas',ba:'bahia',ce:'ceara',df:'distrito federal',es:'espirito santo',go:'goias',ma:'maranhao',mt:'mato grosso',ms:'mato grosso do sul',mg:'minas gerais',pa:'para',pb:'paraiba',pr:'parana',pe:'pernambuco',pi:'piaui',rj:'rio de janeiro',rn:'rio grande do norte',rs:'rio grande do sul',ro:'rondonia',rr:'roraima',sc:'santa catarina',sp:'sao paulo',se:'sergipe',to:'tocantins'};
+const ESTN=new Set(Object.values(ESTADOS).filter(n=>n!=='para'&&n!=='sao paulo'&&n!=='rio de janeiro'));
+const PART=new Set(['de','da','do','das','dos','e']);
+function cleanLine(s){return s.replace(/shopee|spx\s*express|xpress/ig,' ').replace(/[|_~*«»"“”\[\]{}<>=©®°º]+/g,' ').replace(/\s+/g,' ').trim()}
+function trimTail(s){const t=s.split(' ');while(t.length>1){const w=t[t.length-1],p=t[t.length-2];if(/^[^A-Za-zÀ-ÿ0-9]+$/.test(w)||(/^[A-ZÀ-Ý]{1,2}$/.test(w)&&!/\d/.test(p))||/^[a-z]$/.test(w))t.pop();else break}return t.join(' ').replace(/[\s,;:.\-]+$/,'')}
+function strictCep(s){const m=(s||'').match(/\b(\d{5})\s?-\s?(\d{3})\b/)||(s||'').match(/\b(\d{5})(\d{3})\b/);return m?m[1]+'-'+m[2]:''}
+function cleanName(s,lone){
+  let raw=s.replace(/^.*?(destinat[aá]rio|recebedor|para)\s*:?\s*/i,'').replace(/^(nome)\s*:?\s*/i,'');
+  let t=raw.split(' ').filter(w=>/^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’.-]*$/.test(w));
+  t=t.map((w,i)=>/^(pe|oe|ce|ue|De)$/.test(w)&&t[i+1]&&/^[A-ZÀ-Ý]/.test(t[i+1])&&(i>0||t.length>2)?'de':w);
+  const allCaps=t.length&&t.every(w=>w===w.toUpperCase());
+  if(!allCaps)while(t.length&&(/^[A-ZÀ-Ý]{2,4}$/.test(t[0])||(t[0].length<=2&&!PART.has(t[0].toLowerCase()))))t.shift();
+  while(t.length&&/^[a-z]{1,2}$/.test(t[t.length-1])&&!PART.has(t[t.length-1]))t.pop();
+  if(t.length&&PART.has(t[0].toLowerCase())&&lone)t.unshift(lone);
+  while(t.length&&PART.has(t[0].toLowerCase()))t.shift();
+  while(t.length&&PART.has(t[t.length-1].toLowerCase()))t.pop();
+  const big=t.filter(w=>w.length>=3).length;
+  if(big<2)return '';
+  return title(t.join(' '))}
+const NUMP=/^(n[º°o]?\.?\s*)?(\d{1,5}[a-z]?|s\/?n)$/i;
+function cleanStreet(s){
+  let t=s.split(' ');
+  const k=t.slice(0,4).findIndex(w=>STREET.test(' '+w+' '));
+  if(k>0)t=t.slice(k);
+  else if(k<0)while(t.length>2&&(/^\W*\d*\W*$/.test(t[0])||t[0].length<=2||/^[A-ZÀ-Ý]{2,4}$/.test(t[0])))t.shift();
+  return t.join(' ')}
+function addrParts(line,hasBairro){
+  const parts=line.split(/\s*[,;]\s*|\s+[-–]\s+/).map(x=>x.trim()).filter(Boolean);if(!parts.length)return {rua:'',numero:'',comp:''};
+  let rua=cleanStreet(parts[0]),numero='',comp=[],i=1;
+  const nm=rua.match(/^(.*\S)\s+(?:n[º°o]?\.?\s*)?(\d{1,5}[a-z]?)$/i);if(nm&&/\S\s+\S/.test(nm[1])){rua=nm[1];numero=nm[2]}
+  for(;i<parts.length;i++){const p=parts[i];
+    if(!numero&&NUMP.test(p)){numero=p.replace(/^n[º°o]?\.?\s*/i,'');continue}
+    if(COMP.test(p)){comp.push(trimTail(p));continue}
+    if(!hasBairro&&numero)comp.push('__'+p);
+    if(numero||hasBairro)break}
+  return {rua:trimTail(rua),numero:numero.toUpperCase(),comp:comp.filter(c=>!c.startsWith('__')).join(', '),rest:comp.filter(c=>c.startsWith('__')).map(c=>c.slice(2))}}
 function readLabel(text){
-  const L=text.split(/\n+/).map(s=>s.replace(/[|_~*«»"“”]+/g,' ').replace(/\s+/g,' ').trim()).filter(s=>s.length>1);
+  const L=String(text||'').split(/\n+/).map(cleanLine).filter(s=>s.length>1);
   const N=L.map(norm);
-  let i=N.findIndex(l=>/destinatario|recebedor|^para\s*:/.test(l));
-  let block;
-  if(i>=0){let end=N.findIndex((l,j)=>j>i&&STOP.test(l));if(end<0)end=Math.min(L.length,i+9);
-    const first=L[i].replace(/^.*?(destinat[aá]rio|recebedor|para)\s*:?\s*/i,'').trim();
-    block=(first?[first]:[]).concat(L.slice(i+1,end))}
-  else{const s=L.findIndex(l=>STREET.test(l)&&/\d/.test(l));if(s<0)return null;block=L.slice(Math.max(0,s-1),s+5)}
-  let nome='',addr=[],cep='';
-  for(const l of block){
-    if(PHONE.test(l)&&!/\d{5}-?\d{3}/.test(l)&&!STREET.test(l))continue;
-    const c=l.match(/\b(\d{5})-?(\d{3})\b/);
-    const nm=l.replace(/^(nome|destinat[aá]rio)\s*:?\s*/i,'').trim();
-    if(!nome&&!addr.length&&!STREET.test(nm)&&!/\d/.test(nm)&&/^[A-Za-zÀ-ÿ'.\s]{5,}$/.test(nm)&&nm.split(/\s+/).length>=2){nome=title(nm);continue}
-    if(STREET.test(l)||addr.length||c)addr.push(c?l.replace(/\bcep:?\s*/i,''):l);
-    if(c){cep=c[1]+'-'+c[2];break}}
-  if(!addr.length)return nome?{nome,endereco:'',cep}:null;
-  return {nome,endereco:joinAddr(addr),cep}}
+  let h=N.findIndex(l=>HDR.test(l));
+  const from=h<0?0:h;
+  let end=N.findIndex((l,j)=>j>from&&STOP.test(l)&&!BAIRRO.test(L[j]));if(end<0)end=L.length;
+  const B=L.slice(from,end),BN=N.slice(from,end);
+  let bi=B.findIndex(l=>BAIRRO.test(l)&&!STREET.test(l));
+  let ci=BN.findIndex(l=>CEPL.test(l)||/\bcep\b/.test(l));
+  let cep='';for(let j=0;j<B.length;j++){const c=strictCep(B[j]);if(c&&(j===ci||/cep/i.test(B[j])||!/[a-z]{3}/i.test(B[j].replace(/cep/ig,'')))){cep=c;break}}
+  let bairro='';if(bi>=0){bairro=trimTail(B[bi].match(BAIRRO)[2].replace(/\bcep\b.*$/i,''))}
+  const isAddr=l=>STREET.test(l)||/[A-Za-zÀ-ÿ]{3,}[^,]*,\s*(n[º°o]?\.?\s*)?\d{1,5}\b/.test(l);
+  const lim=bi>=0?bi:(ci>=0?ci:B.length);
+  let ai=-1;for(let j=(h<0?0:1);j<lim;j++){if(isAddr(B[j])&&!PHONE.test(B[j].replace(/\d{5}-?\d{3}/,''))){ai=j;break}}
+  if(ai<0&&h<0){const s=L.findIndex(isAddr);if(s<0)return null;return readLabel('DESTINATARIO\n'+L.slice(Math.max(0,s-2)).join('\n'))}
+  let addrLine='',a={rua:'',numero:'',comp:'',rest:[]};
+  if(ai>=0){const stop=bi>ai?bi:(ci>ai?ci:Math.min(B.length,ai+3));
+    const lines=B.slice(ai,stop).filter(l=>!(PHONE.test(l)&&!STREET.test(l)));
+    addrLine=lines.join(', ').replace(/,\s*,/g,',');a=addrParts(addrLine,bi>=0);
+    if(!cep){for(const l of lines){const c=strictCep(l);if(c){cep=c;break}}}}
+  const nameZone=B.slice(h<0?Math.max(0,ai-2):0,ai>=0?ai:Math.min(B.length,3));
+  const lone=(nameZone.map(l=>l.trim()).find(l=>/^[A-Za-zÀ-ÿ]{3,}$/.test(l)&&!HDR.test(norm(l)))||'');
+  const loneT=lone?lone[0].toUpperCase()+lone.slice(1):'';
+  let nome='';let best=-1;
+  nameZone.forEach((l,j)=>{if(/\d/.test(l.replace(/^.*?destinat\S*/i,''))&&!(j===0&&h>=0))return;const c=cleanName(l,loneT);if(!c)return;
+    const sc=c.split(' ').filter(w=>w.length>=3).length*10+c.length-20*(nameZone.length-1-j);if(sc>best){best=sc;nome=c}});
+  let guess=false;if(!bairro&&a.rest&&a.rest.length){const r=a.rest.find(x=>!ESTN.has(norm(x))&&!/^[A-Za-z]{2}$/.test(x));if(r){bairro=trimTail(r);guess=true}}
+  if(!a.rua&&!bairro&&!nome)return null;
+  const rua=title(expand(a.rua));
+  const endereco=[rua&&(rua+(a.numero?', '+a.numero:'')),a.comp,bairro&&('Bairro: '+title(bairro)),cep&&('CEP '+cep)].filter(Boolean).join(', ');
+  return {nome,endereco,cep,rua,numero:a.numero,comp:a.comp,bairro:bairro?title(bairro):'',guess}}
+function labelAddr(o){return [o.rua&&(o.rua+(o.numero?', '+o.numero:'')),o.comp,o.bairro&&('Bairro: '+o.bairro),o.cep&&('CEP '+o.cep)].filter(Boolean).join(', ')}
+function pickBy(vals,keyf,scoref){const g=new Map();vals.forEach((v,i)=>{if(!v)return;const k=keyf(v);if(!k)return;if(!g.has(k))g.set(k,{n:0,first:i,items:[]});const e=g.get(k);e.n++;e.items.push(v)});
+  let top=null;for(const e of g.values())if(!top||e.n>top.n||(e.n===top.n&&e.first<top.first))top=e;
+  if(!top)return '';return top.items.slice().sort((a,b)=>scoref(b)-scoref(a))[0]}
+function mergeLabels(rs){
+  rs=rs.filter(Boolean);if(!rs.length)return null;
+  const ksim=(arr,isStreet)=>{const keys=[];return v=>{const k=nameKey(v,isStreet).name;if(!k)return '';const f=keys.find(x=>x===k||lev(x,k)<=Math.max(1,Math.floor(Math.max(x.length,k.length)*.2)));if(f)return f;keys.push(k);return k}};
+  const nk=(()=>{const keys=[];return v=>{const w=norm(v).split(' ').filter(x=>x.length>=3);const k=w.slice(-2).join(' ');const f=keys.find(x=>lev(x,k)<=2);if(f)return f;keys.push(k);return k}})();
+  const nome=pickBy(rs.map(r=>r.nome),nk,v=>v.length+(/^[A-ZÀ-Ý]/.test(v)?5:0));
+  const accent=v=>(/[à-ú]/i.test(v)?3:0)+(/^[A-ZÀ-Ý]/.test(v)?1:0)-(/[^A-Za-zÀ-ÿ\s'.-]/.test(v)?5:0);
+  const exp=rs.some(r=>r.bairro&&!r.guess);const bairro=pickBy(rs.map(r=>exp&&r.guess?'':r.bairro),ksim([],false),accent);
+  const rua=pickBy(rs.map(r=>r.rua),ksim([],true),v=>accent(v)+(FULLT.test(v)?2:0)-(/[A-Z]{3,}/.test(v.replace(/^\S+\s/,''))?4:0));
+  const numero=pickBy(rs.map(r=>r.numero),v=>v,()=>0);
+  const comp=pickBy(rs.map(r=>r.comp),v=>norm(v),()=>0);
+  const cep=pickBy(rs.map(r=>r.cep),v=>v,()=>0);
+  if(!rua&&!bairro&&!nome)return null;
+  return {nome,endereco:labelAddr({rua,numero,comp,bairro,cep}),cep,rua,numero,comp,bairro}}
+function matchStreet(rua,names){
+  const k=nameKey(rua,true);if(!k.name||k.name.length<5||!names||!names.length)return null;
+  let best=null,bs=0,second=0;const seen=new Set();
+  for(const n of names){const c=nameKey(n,true);if(!c.name||seen.has(c.type+'|'+c.name))continue;seen.add(c.type+'|'+c.name);
+    const L=Math.max(c.name.length,k.name.length);let s=1-lev(c.name,k.name)/L;if(k.type&&c.type&&k.type!==c.type)s-=.08;
+    if(s>bs){second=bs;bs=s;best=n}else if(s>second)second=s}
+  if(!best)return null;
+  if(bs>=.95||(bs>=.7&&bs-second>=.06))return {name:best,score:bs};
+  return null}
 function labelLine(r){return (r.endereco||'').trim()+(r.nome?' (Para: '+r.nome.trim()+')':'')}
 const fmtMin=m=>{m=Math.round(m);return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')}
-window.RC={unify,sortList,nameKey,similar,parseLine,hav,pathLen,nn,twoOpt,order,groups,gmLinks,readLabel,labelLine,norm,fmtMin,title};
+window.RC={unify,sortList,nameKey,similar,parseLine,hav,pathLen,nn,twoOpt,order,groups,gmLinks,readLabel,mergeLabels,matchStreet,labelAddr,labelLine,norm,fmtMin,title,ESTADOS};
 }
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
-const {unify,sortList,parseLine,order,groups,gmLinks,readLabel,labelLine,norm,fmtMin,pathLen}=window.RC;
+const {unify,sortList,parseLine,order,groups,gmLinks,readLabel,mergeLabels,matchStreet,labelAddr,labelLine,norm,fmtMin,pathLen}=window.RC;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const COLORS=['#00463c','#c8371e','#2d6cdf','#8a4fd1','#d17a00','#0f8a6a','#b0336b','#5b6b00','#1b7fa3','#7a4b2a'];
 const store={get(k,d){try{const v=localStorage.getItem('rot.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rot.'+k,JSON.stringify(v))}catch(e){}}};
 const SAMPLE=['Rua das Acácias, 120 - Centro','Avenida Brasil, 455, apto 302 - Jardim Primavera','R. Sete de Setembro 88 - Centro','Rua dos Ipês, 15 - Vila Nova','Travessa Boa Esperança, 7 - Jardim Primavera','Rua das Acácias, 310 - Centro'];
 let blocked=false;
 const warn=()=>{if(blocked)return;blocked=true;$('warn').classList.add('on');for(const id of ['map','estNote'])$(id).hidden=true;document.querySelector('.figs').hidden=true;$('go').textContent='Organizar lista'};
-document.addEventListener('securitypolicyviolation',e=>{if(/nominatim|osrm|viacep|tile\.openstreetmap|jsdelivr|tessdata/.test(e.blockedURI||''))warn()});
+document.addEventListener('securitypolicyviolation',e=>{if(/nominatim|osrm|viacep|overpass|tile\.openstreetmap|jsdelivr|tessdata/.test(e.blockedURI||''))warn()});
 
 for(const id of ['city','uf','start','addrs','mode','stopmin']){const el=$(id);const v=store.get(id,null);if(v!=null)el.value=v;el.addEventListener('change',()=>store.set(id,el.value))}
 if(!$('addrs').value) $('addrs').value=SAMPLE.join('\n');
@@ -412,18 +488,70 @@ $('go').onclick=async()=>{
 let tess=null;
 function loadTess(){if(window.Tesseract)return Promise.resolve();if(tess)return tess;
   tess=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=res;s.onerror=()=>{tess=null;rej(new Error('leitor'))};document.head.appendChild(s)});return tess}
-function prep(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file);const im=new Image();
-  im.onload=()=>{const k=Math.min(2.5,2000/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
-    const x=c.getContext('2d');x.drawImage(im,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height),p=d.data;let lo=255,hi=0;
-    for(let i=0;i<p.length;i+=4){const g=p[i]*.299+p[i+1]*.587+p[i+2]*.114;p[i]=g;if(g<lo)lo=g;if(g>hi)hi=g}
-    const r=Math.max(1,hi-lo);for(let i=0;i<p.length;i+=4){const g=Math.max(0,Math.min(255,(p[i]-lo)*255/r));p[i]=p[i+1]=p[i+2]=g}
-    x.putImageData(d,0,0);res({canvas:c,url:u})};im.onerror=()=>rej(new Error('imagem'));im.src=u})}
+function loadImg(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file);const im=new Image();
+  im.onload=()=>res({im,u});im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('imagem'))};im.src=u})}
+function findLabel(im){const W=im.naturalWidth||im.width,H=im.naturalHeight||im.height,full={x:0,y:0,w:W,h:H};
+  const k=400/Math.max(W,H),w=Math.max(1,Math.round(W*k)),h=Math.max(1,Math.round(H*k));
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(im,0,0,w,h);
+  let p;try{p=x.getImageData(0,0,w,h).data}catch(e){return full}
+  const n=w*h,g=new Uint8Array(n),hist=new Array(256).fill(0);
+  for(let i=0;i<n;i++){const v=(p[i*4]*.299+p[i*4+1]*.587+p[i*4+2]*.114)|0;g[i]=v;hist[v]++}
+  let sum=0;for(let t=0;t<256;t++)sum+=t*hist[t];let wb=0,sb=0,best=0,th=128;
+  for(let t=0;t<256;t++){wb+=hist[t];if(!wb)continue;const wf=n-wb;if(!wf)break;sb+=t*hist[t];const d=sb/wb-(sum-sb)/wf,v=wb*wf*d*d;if(v>best){best=v;th=t}}
+  th=th+((255-th)*.35)|0;
+  const seen=new Uint8Array(n),q=new Int32Array(n);let top=null;
+  for(let i=0;i<n;i++){if(seen[i]||g[i]<=th)continue;let hd=0,tl=0;q[tl++]=i;seen[i]=1;let x0=w,y0=h,x1=0,y1=0;
+    while(hd<tl){const j=q[hd++],xx=j%w,yy=(j/w)|0;if(xx<x0)x0=xx;if(xx>x1)x1=xx;if(yy<y0)y0=yy;if(yy>y1)y1=yy;
+      const nb=[xx>0?j-1:-1,xx<w-1?j+1:-1,j-w,j+w];for(const m of nb)if(m>=0&&m<n&&!seen[m]&&g[m]>th){seen[m]=1;q[tl++]=m}}
+    if(!top||tl>top.n)top={n:tl,x0,y0,x1,y1}}
+  if(!top||top.n<n*.08)return full;
+  const r={x:top.x0/k,y:top.y0/k,w:(top.x1-top.x0+1)/k,h:(top.y1-top.y0+1)/k};
+  return (r.w>W*.95&&r.h>H*.95)?full:r}
+function grayCrop(im,r,target,maxK){const k=Math.min(maxK,target/Math.max(1,r.w));const c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(r.w*k));c.height=Math.max(1,Math.round(r.h*k));const x=c.getContext('2d');
+  x.drawImage(im,r.x,r.y,r.w,r.h,0,0,c.width,c.height);let d;try{d=x.getImageData(0,0,c.width,c.height)}catch(e){return c}
+  const p=d.data,hist=new Array(256).fill(0),n=p.length/4;
+  for(let i=0;i<p.length;i+=4){const v=(p[i]*.299+p[i+1]*.587+p[i+2]*.114)|0;p[i]=v;hist[v]++}
+  let lo=0,hi=255,acc=0;for(let t=0;t<256;t++){acc+=hist[t];if(acc>n*.01){lo=t;break}}acc=0;for(let t=255;t>=0;t--){acc+=hist[t];if(acc>n*.01){hi=t;break}}
+  const rg=Math.max(1,hi-lo);for(let i=0;i<p.length;i+=4){const v=Math.max(0,Math.min(255,(p[i]-lo)*255/rg));p[i]=p[i+1]=p[i+2]=v}
+  x.putImageData(d,0,0);return c}
+async function ocr(w,canvas,psm){try{await w.setParameters({tessedit_pageseg_mode:psm})}catch(e){}const r=await w.recognize(canvas);return (r&&r.data&&r.data.text)||''}
+async function readPhoto(file,w){const {im,u}=await loadImg(file);
+  try{const b=findLabel(im);const top={x:b.x+b.w*.03,y:b.y+b.h*.06,w:b.w*.73,h:b.h*.28};
+    const cTop=grayCrop(im,top,2400,4);const texts=[await ocr(w,cTop,'6'),await ocr(w,cTop,'3')];
+    let rs=texts.map(t=>readLabel(t)),m=mergeLabels(rs);
+    if(!m||!m.rua){const t=await ocr(w,grayCrop(im,b,2000,2.5),'3');texts.push(t);rs.push(readLabel(t));m=mergeLabels(rs)}
+    const url=await new Promise(res=>{try{cTop.toBlob(bl=>res(bl?URL.createObjectURL(bl):''),'image/jpeg',.75)}catch(e){res('')}});
+    if(url)URL.revokeObjectURL(u);
+    return {...(m||{nome:'',endereco:'',cep:''}),raw:texts.map(t=>t.trim()).filter(Boolean).join('\n\n'),url:url||u}}
+  catch(e){URL.revokeObjectURL(u);throw e}}
+const ruasMem={};
+function accRx(s){return norm(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/a/g,'[aáàâã]').replace(/e/g,'[eéê]').replace(/i/g,'[ií]').replace(/o/g,'[oóôõ]').replace(/u/g,'[uúü]').replace(/c/g,'[cç]')}
+async function streetList(city,uf){const key='ruas.'+norm(city)+'|'+norm(uf);if(ruasMem[key])return ruasMem[key];const c=store.get(key,null);if(c){ruasMem[key]=c;return c}
+  const area=/^[a-z]{2}$/i.test(uf)?'area["ISO3166-2"="BR-'+uf.toUpperCase()+'"]->.s;':'area["ISO3166-1"="BR"]["admin_level"="2"]->.s;';
+  const q='[out:json][timeout:40];'+area+'rel(area.s)["boundary"="administrative"]["admin_level"="8"]["name"~"^'+accRx(city)+'$",i];map_to_area->.c;way(area.c)["highway"]["name"];out tags;';
+  const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)});
+  if(!r.ok)throw new Error('http '+r.status);const j=await r.json();
+  const names=[...new Set((j.elements||[]).map(e=>e.tags&&e.tags.name).filter(Boolean))];
+  ruasMem[key]=names;if(names.length&&names.length<15000)store.set(key,names);return names}
+async function fixStreets(items){let filled='';
+  for(const it of items){if(!it.rua)continue;
+    let city=$('city').value.trim(),uf=$('uf').value.trim();
+    if(!city&&it.cep){try{const v=await viacep(it.cep.replace(/\D/g,''));if(v&&v.city){city=v.city;uf=uf||v.uf||'';
+      if(!$('city').value.trim()){$('city').value=city;store.set('city',city);if(!$('uf').value.trim()&&uf){$('uf').value=uf;store.set('uf',uf)}filled=city}}}catch(e){}}
+    if(!city)continue;
+    let names=null;try{names=await streetList(city,uf)}catch(e){continue}
+    const m=matchStreet(it.rua,names);
+    if(m&&norm(m.name)!==norm(it.rua)){const before=labelAddr(it);const ocrRua=it.rua;it.rua=m.name;
+      if(it.endereco===before)it.endereco=labelAddr(it);it.ocrRua=ocrRua}}
+  return filled}
 let reviewItems=[];
 function renderReview(){const box=$('review');box.hidden=!reviewItems.length;
-  $('rvList').innerHTML=reviewItems.map((r,i)=>`<div class="rv"><img alt="Foto da etiqueta ${i+1}" src="${esc(r.url)}">
+  $('rvList').innerHTML=reviewItems.map((r,i)=>`<div class="rv"><img alt="Parte da etiqueta ${i+1} com o destinatário" src="${esc(r.url)}">
    <div><label for="rvN${i}">Destinatário</label><input type="text" id="rvN${i}" data-k="nome" data-i="${i}" value="${esc(r.nome)}" placeholder="Nome não lido">
    <label for="rvE${i}">Endereço</label><input type="text" id="rvE${i}" data-k="endereco" data-i="${i}" value="${esc(r.endereco)}" placeholder="Endereço não lido: digite">
-   ${r.cep?`<small>CEP lido: ${esc(r.cep)}</small>`:''}
+   ${r.ocrRua?`<small>Nome da rua conferido com o mapa da cidade. Na foto saiu: ${esc(r.ocrRua)}</small>`:''}
+   ${r.endereco?`<small>Confira o número da casa na imagem acima.</small>`:''}
    <details><summary>Texto lido da foto</summary><pre>${esc(r.raw)}</pre></details></div></div>`).join('')}
 $('rvList').addEventListener('input',e=>{const t=e.target;if(t.dataset.i==null)return;reviewItems[+t.dataset.i][t.dataset.k]=t.value});
 $('rvDrop').onclick=()=>{reviewItems.forEach(r=>URL.revokeObjectURL(r.url));reviewItems=[];renderReview();$('progress').textContent='Leituras descartadas.'};
@@ -440,14 +568,15 @@ async function readFiles(files){
   if(!files.length){prog.textContent='Nenhuma foto encontrada no que você escolheu.';return}
   if(blocked){prog.textContent='Neste link a leitura das fotos fica bloqueada. Ela funciona no arquivo do roteirizador aberto no navegador.';return}
   if(reading){prog.textContent='Espere terminar a leitura das fotos anteriores.';return}
-  reading=true;let n=0,fail=0;
+  reading=true;let n=0,fail=0,extra='';
   try{prog.textContent='Carregando o leitor de etiquetas (só na primeira vez demora)...';const w=await getWorker();
     for(let i=0;i<files.length;i++){prog.textContent=`Lendo etiqueta ${i+1} de ${files.length}...`;
-      try{const {canvas,url}=await prep(files[i]);const r=await w.recognize(canvas);const text=(r.data&&r.data.text)||'';
-        const lab=readLabel(text)||{nome:'',endereco:'',cep:''};if(lab.endereco)n++;
-        reviewItems.push({...lab,raw:text.trim(),url});renderReview()}
+      try{const lab=await readPhoto(files[i],w);if(lab.endereco)n++;reviewItems.push(lab);renderReview()}
       catch(err){fail++}}
-    prog.textContent=`Li ${files.length} foto(s) e achei o endereço em ${n}.`+(fail?` ${fail} não abriram (formato de imagem que o navegador não lê).`:'')+' Confira em Etiquetas lidas e toque em Adicionar à lista.'}
+    const fresh=reviewItems.filter(r=>r.rua&&!r.checked);fresh.forEach(r=>r.checked=true);
+    if(fresh.length){prog.textContent='Conferindo os nomes das ruas com o mapa da cidade...';const filled=await fixStreets(fresh);renderReview();
+      if(filled)extra=` Preenchi a cidade com ${filled}, pelo CEP da etiqueta.`}
+    prog.textContent=`Li ${files.length} foto(s) e achei o endereço em ${n}.`+(fail?` ${fail} não abriram (formato de imagem que o navegador não lê).`:'')+extra+' Confira em Etiquetas lidas e toque em Adicionar à lista.'}
   catch(err){warn();prog.textContent='Não consegui carregar o leitor de etiquetas aqui.'}
   finally{reading=false}}
 $('pics').onchange=e=>{const f=[...e.target.files];e.target.value='';if(f.length)readFiles(f)};
