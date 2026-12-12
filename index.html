@@ -78,7 +78,7 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:13px}
   <p>Cole os endereços ou fotografe as etiquetas, escolha o ponto de partida e receba a ordem das paradas, agrupada por bairro e rua, com o mapa e o tempo total.</p>
 </header>
 <div id="warn" role="status">
-  <div>Neste link o mapa, a busca de endereços e a leitura das fotos ficam bloqueados. Aqui você organiza a lista por bairro e rua, ajusta a ordem dos bairros e abre a rota no Google Maps pelos botões. Para ter tudo, abra o arquivo do roteirizador direto no navegador.</div>
+  <div>Neste link o mapa e a busca de endereços ficam bloqueados. Aqui você lê as fotos das etiquetas, organiza a lista por bairro e rua, ajusta a ordem dos bairros e abre a rota no Google Maps pelos botões. Para ver o mapa e a rota mais curta, toque em Copiar lista e cole no roteirizador do seu GitHub (daviif.github.io/Roteirizador-entregas).</div>
   <button id="dl" hidden>Baixar o arquivo do roteirizador</button>
   <div id="dlmsg" class="note" style="color:#1a0d0a"></div>
 </div>
@@ -118,6 +118,7 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:13px}
    <div class="row">
      <button class="main" id="go" type="button">Montar rota</button>
      <button id="group" type="button">Só agrupar</button>
+     <button id="copy" type="button">Copiar lista</button>
    </div>
    <div id="progress" aria-live="polite"></div>
   </aside>
@@ -507,20 +508,32 @@ function findLabel(im){const W=im.naturalWidth||im.width,H=im.naturalHeight||im.
   if(!top||top.n<n*.08)return full;
   const r={x:top.x0/k,y:top.y0/k,w:(top.x1-top.x0+1)/k,h:(top.y1-top.y0+1)/k};
   return (r.w>W*.95&&r.h>H*.95)?full:r}
-function grayCrop(im,r,target,maxK){const k=Math.min(maxK,target/Math.max(1,r.w));const c=document.createElement('canvas');
+function grayCrop(im,r,target,maxK,byMax){const k=Math.min(maxK,target/Math.max(1,byMax?Math.max(r.w,r.h):r.w));const c=document.createElement('canvas');
   c.width=Math.max(1,Math.round(r.w*k));c.height=Math.max(1,Math.round(r.h*k));const x=c.getContext('2d');
-  x.drawImage(im,r.x,r.y,r.w,r.h,0,0,c.width,c.height);let d;try{d=x.getImageData(0,0,c.width,c.height)}catch(e){return c}
+  x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(im,r.x,r.y,r.w,r.h,0,0,c.width,c.height);let d;try{d=x.getImageData(0,0,c.width,c.height)}catch(e){return c}
   const p=d.data,hist=new Array(256).fill(0),n=p.length/4;
   for(let i=0;i<p.length;i+=4){const v=(p[i]*.299+p[i+1]*.587+p[i+2]*.114)|0;p[i]=v;hist[v]++}
   let lo=0,hi=255,acc=0;for(let t=0;t<256;t++){acc+=hist[t];if(acc>n*.01){lo=t;break}}acc=0;for(let t=255;t>=0;t--){acc+=hist[t];if(acc>n*.01){hi=t;break}}
   const rg=Math.max(1,hi-lo);for(let i=0;i<p.length;i+=4){const v=Math.max(0,Math.min(255,(p[i]-lo)*255/rg));p[i]=p[i+1]=p[i+2]=v}
   x.putImageData(d,0,0);return c}
-async function ocr(w,canvas,psm){try{await w.setParameters({tessedit_pageseg_mode:psm})}catch(e){}const r=await w.recognize(canvas);return (r&&r.data&&r.data.text)||''}
+async function ocrData(w,canvas,psm){try{await w.setParameters({tessedit_pageseg_mode:psm})}catch(e){}const r=await w.recognize(canvas);return (r&&r.data)||{}}
+async function ocr(w,canvas,psm){return (await ocrData(w,canvas,psm)).text||''}
+function rotCanvas(im,deg){const W=im.naturalWidth||im.width,H=im.naturalHeight||im.height,c=document.createElement('canvas');
+  const side=deg===90||deg===270;c.width=side?H:W;c.height=side?W:H;const x=c.getContext('2d');
+  x.translate(c.width/2,c.height/2);x.rotate(deg*Math.PI/180);x.drawImage(im,-W/2,-H/2);return c}
+function goodWords(d){if(Array.isArray(d.words)&&d.words.length)return d.words.filter(x=>x.confidence>75&&/[A-Za-zÀ-ÿ]{3,}|\d{3,}/.test(x.text||'')).length;
+  return (d.text||'').split(/\s+/).filter(t=>/^[A-Za-zÀ-ÿ]{4,}$/.test(t)).length}
+async function orient(w,im){let best=null;
+  for(const deg of [0,180,90,270]){const src=deg?rotCanvas(im,deg):im;const b=findLabel(src);
+    let sc=0;try{sc=goodWords(await ocrData(w,grayCrop(src,b,900,1,true),'11'))}catch(e){}
+    if(!best||sc>best.sc)best={src,b,sc,deg};if(sc>=2)break}
+  return best}
 async function readPhoto(file,w){const {im,u}=await loadImg(file);
-  try{const b=findLabel(im);const top={x:b.x+b.w*.03,y:b.y+b.h*.06,w:b.w*.73,h:b.h*.28};
-    const cTop=grayCrop(im,top,2400,4);const texts=[await ocr(w,cTop,'6'),await ocr(w,cTop,'3')];
+  try{const o=await orient(w,im);const src=o.src,b=o.b;
+    const y0=b.y+b.w*.06,y1=Math.min(b.y+b.h,b.y+b.w*.48);const top={x:b.x+b.w*.03,y:y0,w:b.w*.68,h:Math.max(10,y1-y0)};
+    const cTop=grayCrop(src,top,2400,4);const texts=[await ocr(w,cTop,'6'),await ocr(w,cTop,'3')];
     let rs=texts.map(t=>readLabel(t)),m=mergeLabels(rs);
-    if(!m||!m.rua){const t=await ocr(w,grayCrop(im,b,2000,2.5),'3');texts.push(t);rs.push(readLabel(t));m=mergeLabels(rs)}
+    if(!m||!m.rua){const t=await ocr(w,grayCrop(src,b,2000,2.5),'3');texts.push(t);rs.push(readLabel(t));m=mergeLabels(rs)}
     const url=await new Promise(res=>{try{cTop.toBlob(bl=>res(bl?URL.createObjectURL(bl):''),'image/jpeg',.75)}catch(e){res('')}});
     if(url)URL.revokeObjectURL(u);
     return {...(m||{nome:'',endereco:'',cep:''}),raw:texts.map(t=>t.trim()).filter(Boolean).join('\n\n'),url:url||u}}
@@ -560,14 +573,37 @@ $('rvAdd').onclick=()=>{const ok=reviewItems.filter(r=>r.endereco.trim());if(!ok
   ta.value=(sample?'':cur+(cur?'\n':''))+ok.map(r=>labelLine({...r,endereco:r.endereco.replace(/\s*\(para:[^)]*\)/ig,'')})).join('\n');store.set('addrs',ta.value);
   const skipped=reviewItems.length-ok.length;reviewItems.forEach(r=>URL.revokeObjectURL(r.url));reviewItems=[];renderReview();$('group').click();
   $('progress').textContent=`${ok.length} entrega(s) adicionada(s) à lista.`+(skipped?` ${skipped} sem endereço ficaram de fora.`:'')+' Toque em Montar rota quando terminar.'};
+let samp=null;
+if(window.claude&&window.claude.use){window.claude.use('sample').then(async s=>{if(!s)return;try{const l=await s.limits();if(l&&l.images)samp=s}catch(e){}}).catch(()=>{})}
+function toJpeg(file){return loadImg(file).then(({im,u})=>new Promise(res=>{const W=im.naturalWidth||im.width,H=im.naturalHeight||im.height,k=Math.min(1,1800/Math.max(W,H));
+  const c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+  c.toBlob(b=>{URL.revokeObjectURL(u);res(b||file)},'image/jpeg',.85)}))}
+const ASK='Esta foto mostra uma etiqueta de entrega (Shopee, Mercado Livre ou outra). A foto pode estar torta ou de cabeça para baixo. Leia somente o bloco do DESTINATÁRIO, nunca o do remetente. '+
+ 'Responda apenas com um objeto JSON com estas chaves, todas como texto: nome, rua, numero, complemento, bairro, cidade, uf, cep. A rua vai com o tipo por extenso (Rua, Avenida...). '+
+ 'Copie como está na etiqueta. Use "" para o que não existir ou não der para ler com segurança. Não invente nada. Se não houver etiqueta legível, responda {"nome":"","rua":""}.';
+async function readWithClaude(file){const img=await toJpeg(file);
+  const v=await samp.json(ASK,{images:[img],modelTier:'default'});
+  const g=k=>String((v&&v[k])||'').replace(/\s+/g,' ').trim();
+  const cep=(g('cep').match(/(\d{5})-?(\d{3})/)||[]);
+  const it={nome:window.RC.title(g('nome')),rua:g('rua'),numero:g('numero'),comp:g('complemento'),bairro:g('bairro'),cep:cep[1]?cep[1]+'-'+cep[2]:'',cidade:g('cidade'),ufl:g('uf')};
+  it.endereco=labelAddr(it);it.raw='Lido pelo Claude: '+[it.rua,it.numero,it.comp,it.bairro,it.cidade,it.ufl,it.cep].filter(Boolean).join(', ');
+  it.url=URL.createObjectURL(file);it.checked=true;return it}
 let worker=null;
 async function getWorker(){if(worker)return worker;await loadTess();worker=await Tesseract.createWorker('por');return worker}
 let reading=false;
 async function readFiles(files){
   files=files.filter(f=>/^image\//.test(f.type)||/\.(jpe?g|png|webp|heic|bmp)$/i.test(f.name));const prog=$('progress');
   if(!files.length){prog.textContent='Nenhuma foto encontrada no que você escolheu.';return}
-  if(blocked){prog.textContent='Neste link a leitura das fotos fica bloqueada. Ela funciona no arquivo do roteirizador aberto no navegador.';return}
   if(reading){prog.textContent='Espere terminar a leitura das fotos anteriores.';return}
+  if(samp){reading=true;let n=0,fail=0;
+    try{for(let i=0;i<files.length;i++){prog.textContent=`Lendo etiqueta ${i+1} de ${files.length}...`;
+        try{const it=await readWithClaude(files[i]);if(it.endereco)n++;
+          if(it.cidade&&!$('city').value.trim()){$('city').value=it.cidade;store.set('city',it.cidade);if(it.ufl&&!$('uf').value.trim()){$('uf').value=it.ufl.slice(0,2).toUpperCase();store.set('uf',$('uf').value)}}
+          reviewItems.push(it);renderReview()}
+        catch(err){if(err&&(err.code==='rate_limited'||err.code==='not_granted')){prog.textContent=err.code==='not_granted'?'A leitura pelo Claude não foi liberada neste link.':'Muitas leituras seguidas. Espere um pouco e importe as fotos que faltaram.';return}fail++}}
+      prog.textContent=`Li ${files.length} foto(s) e achei o endereço em ${n}.`+(fail?` ${fail} não deram certo.`:'')+' Confira em Etiquetas lidas e toque em Adicionar à lista.'}
+    finally{reading=false}return}
+  if(blocked){prog.textContent='Neste link a leitura das fotos fica bloqueada. Ela funciona no arquivo do roteirizador aberto no navegador.';return}
   reading=true;let n=0,fail=0,extra='';
   try{prog.textContent='Carregando o leitor de etiquetas (só na primeira vez demora)...';const w=await getWorker();
     for(let i=0;i<files.length;i++){prog.textContent=`Lendo etiqueta ${i+1} de ${files.length}...`;
@@ -585,6 +621,10 @@ drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over
 drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
 drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');readFiles([...(e.dataTransfer?.files||[])])});
 
+$('copy').onclick=async()=>{const t=$('addrs').value.trim();if(!t){$('progress').textContent='A lista está vazia.';return}
+  let ok=false;try{await navigator.clipboard.writeText(t);ok=true}catch(e){}
+  if(!ok){const ta=$('addrs');ta.focus();ta.select();try{ok=document.execCommand('copy')}catch(e){}}
+  $('progress').textContent=ok?'Lista copiada. Cole no campo de endereços do outro roteirizador.':'Não consegui copiar sozinho. Selecione o texto do campo de endereços e copie.'};
 $('group').click();
 $('progress').textContent='Lista de exemplo agrupada. Informe a cidade e toque em Montar rota.';
 
