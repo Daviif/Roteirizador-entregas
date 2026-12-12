@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roteirizador de entregas</title>
+<meta name="claude:search" content="Ferramenta para montar a rota de entregas a partir de uma lista de endereços ou de várias fotos de etiquetas importadas de uma vez. Agrupa as paradas por bairro e rua, calcula uma ordem curta a partir do ponto de partida e mostra as paradas numeradas no mapa com distância e tempo total. Parecido com um roteirizador de entregas ou planejador de rotas para entregadores.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700&family=Inter:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1513);--ink:light-dark(#12201c,#e8efe9);--soft:light-dark(#5a6b66,#9fb2ab);--line:light-dark(#d9e1de,#2a3632);--panel:light-dark(#f3f7f5,#17201d);--g:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--acc:light-dark(#00463c,#bfe39a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:700;line-height:1.05;margin:0}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+header{background:var(--g);color:#fff}
+header h1{font-size:clamp(32px,5vw,48px)}
+header p{margin:.5em 0 0;color:var(--lime);max-width:62ch}
+#warn{display:none;background:var(--coral);color:#1a0d0a;padding:14px max(4vw,16px);font-weight:600}
+#warn.on{display:block}
+#warn button{margin-top:8px}
+main{max-width:1400px;margin:0 auto}
+.work{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:860px){.work{grid-template-columns:minmax(0,1fr)}}
+aside{display:grid;gap:14px}
+label{display:block;font-weight:600;font-size:14px;margin-bottom:4px}
+input[type=text],input[type=number],textarea,select{width:100%;font:16px/1.4 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+textarea{min-height:220px;resize:vertical}
+input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+.row>div{flex:1 1 140px}
+button{font:600 16px Inter,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.main{background:var(--g);color:#fff;border-color:var(--g)}
+button:disabled{opacity:.5;cursor:default}
+.check{display:flex;gap:8px;align-items:center;font-weight:400}
+.check input{width:20px;height:20px}
+small,.note{color:var(--soft);font-size:13px}
+[hidden]{display:none!important}
+#map{height:min(72vh,640px);min-height:380px;border-radius:12px;border:1px solid var(--line);background:var(--panel)}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:2px solid var(--ink);margin-top:16px}
+@media(max-width:600px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.figs div{padding:10px 12px 0 0}
+.figs b{display:block;font:700 clamp(24px,3.4vw,36px)/1.1 "Inter Tight",Inter,sans-serif;color:var(--acc)}
+.figs span{font-size:13px;color:var(--soft)}
+#progress{font-size:14px;color:var(--soft);min-height:1.4em}
+.lists{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:28px}
+@media(max-width:860px){.lists{grid-template-columns:minmax(0,1fr)}}
+h2{font-size:28px;margin-bottom:12px}
+ol#stops{list-style:none;margin:0;padding:0}
+#stops li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+#stops li.done .addr{text-decoration:line-through;opacity:.55}
+.num{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;font-size:15px}
+.addr b{display:block}
+.addr small{display:block}
+.bad{color:var(--coral);font-weight:600}
+.groups section{border-top:1px solid var(--line);padding:10px 0}
+.groups h3{font-size:18px;display:flex;justify-content:space-between;gap:8px}
+.groups ul{margin:6px 0 0;padding-left:18px}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.links a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:8px;background:var(--lime);color:#0b2b24;font-weight:600;text-decoration:none}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:12px;display:grid;gap:6px;font-size:14px;color:var(--soft)}.drop.over{border-color:var(--coral)}.drop input{font-size:16px;color:var(--ink)}
+.bm{display:inline-flex;gap:6px;margin-top:6px}.bm button{min-height:44px;font-size:14px;padding:0 12px}
+.rv{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.rv img{width:64px;height:64px;object-fit:cover;border-radius:6px;background:var(--panel)}
+.rv input{margin-bottom:6px}.rv details{font-size:13px;color:var(--soft)}.rv pre{white-space:pre-wrap;margin:4px 0 0;font:13px/1.4 ui-monospace,monospace}
+.dest{font-size:14px;color:var(--acc);font-weight:600}
+.pin{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#fff;font:700 13px Inter,sans-serif;border:2px solid #fff;box-shadow:0 1px 4px #0006}
+.pin.start{background:#12201c;border-radius:6px}
+footer{border-top:1px solid var(--line);color:var(--soft);font-size:13px}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>Roteirizador de entregas</h1>
+  <p>Cole os endereços ou fotografe as etiquetas, escolha o ponto de partida e receba a ordem das paradas, agrupada por bairro e rua, com o mapa e o tempo total.</p>
+</header>
+<div id="warn" role="status">
+  <div>Neste link o mapa, a busca de endereços e a leitura das fotos ficam bloqueados. Aqui você organiza a lista por bairro e rua, ajusta a ordem dos bairros e abre a rota no Google Maps pelos botões. Para ter tudo, abra o arquivo do roteirizador direto no navegador.</div>
+  <button id="dl" hidden>Baixar o arquivo do roteirizador</button>
+  <div id="dlmsg" class="note" style="color:#1a0d0a"></div>
+</div>
+<main class="band">
+ <div class="work">
+  <aside>
+   <div class="row">
+     <div><label for="city">Cidade</label><input type="text" id="city" placeholder="ex.: nome da sua cidade" autocomplete="address-level2"></div>
+     <div style="flex:0 1 80px"><label for="uf">UF</label><input type="text" id="uf" maxlength="2" placeholder="UF"></div>
+   </div>
+   <div>
+     <label for="start">Ponto de partida</label>
+     <input type="text" id="start" placeholder="Rua, número - bairro (ou use sua localização)">
+     <div class="row" style="margin-top:6px"><button id="here" type="button">Usar minha localização</button></div>
+   </div>
+   <div>
+     <label for="addrs">Endereços, um por linha</label>
+     <textarea id="addrs" spellcheck="false"></textarea>
+     <small>Formato que funciona melhor: Rua, número - bairro. Se tiver o CEP na linha, ele ajuda a achar o bairro. Os endereços que vêm preenchidos são exemplos fictícios.</small>
+   </div>
+   <div>
+     <label for="pics">Importar fotos das etiquetas</label>
+     <div id="drop" class="drop"><input type="file" id="pics" accept="image/*" multiple><span>Escolha várias fotos de uma vez, da galeria ou dos arquivos, ou arraste para cá.</span></div>
+     <small>Leio o destinatário e o endereço de cada foto e mostro abaixo para você conferir. Foto de perto, reta e com luz funciona melhor.</small>
+   </div>
+   <div id="review" hidden>
+     <h3 style="font-size:20px;margin-bottom:8px">Etiquetas lidas</h3>
+     <div id="rvList"></div>
+     <div class="row"><button class="main" id="rvAdd" type="button">Adicionar à lista</button><button id="rvDrop" type="button">Descartar</button></div>
+   </div>
+   <div class="row">
+     <div><label for="mode">Ordem das paradas</label>
+       <select id="mode"><option value="bairro" selected>Bairro por bairro, rua por rua</option><option value="opt">Menor caminho, misturando bairros</option></select></div>
+     <div style="flex:0 1 120px"><label for="stopmin">Min por parada</label><input type="number" id="stopmin" min="0" max="30" step="0.5" value="2"></div>
+   </div>
+   <label class="check"><input type="checkbox" id="back"> Voltar ao ponto de partida no fim</label>
+   <div class="row">
+     <button class="main" id="go" type="button">Montar rota</button>
+     <button id="group" type="button">Só agrupar</button>
+   </div>
+   <div id="progress" aria-live="polite"></div>
+  </aside>
+  <section>
+   <div id="map" role="img" aria-label="Mapa com as paradas numeradas"></div>
+   <div class="figs">
+     <div><b id="fStops">0</b><span>paradas</span></div>
+     <div><b id="fKm">–</b><span>de percurso</span></div>
+     <div><b id="fDrive">–</b><span>dirigindo</span></div>
+     <div><b id="fTotal">–</b><span>com as paradas</span></div>
+   </div>
+   <div id="estNote" class="note"></div>
+  </section>
+ </div>
+</main>
+<section class="band" style="max-width:1400px;margin:0 auto">
+ <div class="lists">
+  <div>
+   <h2>Ordem de entrega</h2>
+   <div class="links" id="gm"></div>
+   <div class="row" style="margin-bottom:6px"><button id="copy" type="button">Copiar lista</button><button id="clearDone" type="button">Limpar marcações</button></div>
+   <ol id="stops"></ol>
+  </div>
+  <div>
+   <h2>Por bairro e rua</h2>
+   <div class="groups" id="groups"></div>
+  </div>
+ </div>
+</section>
+<footer class="band">Mapa e busca de endereços: OpenStreetMap (Nominatim), CEP: ViaCEP, trajeto: OSRM. São serviços gratuitos com limite de uso, por isso a busca vai devagar, um endereço por segundo, e guarda o que já achou neste navegador. Os tempos são estimativas.</footer>
+
+<script id="core">
+{
+const ABBR=[[/^r\.?\s+/i,'Rua '],[/^av\.?\s+/i,'Avenida '],[/^trav\.?\s+/i,'Travessa '],[/^tv\.?\s+/i,'Travessa '],[/^al\.?\s+/i,'Alameda '],[/^p[çc]a?\.?\s+/i,'Praça '],[/^rod\.?\s+/i,'Rodovia '],[/^estr\.?\s+/i,'Estrada '],[/^bc\.?\s+/i,'Beco ']];
+const STREET=/(^|[\s,])(rua|r\.|avenida|av\.?|travessa|trav\.?|tv\.?|alameda|al\.|pra[çc]a|p[çc]a\.?|rodovia|rod\.|estrada|estr\.|beco|largo|servid[aã]o|ladeira|viela)(?=\s)/i;
+const COMP=/^(apto?\.?|ap\.?|apartamento|bloco|bl\.?|casa|fundos|sala|lote|lt\.?|qd\.?|quadra|andar|loja|sobrado|cs\.?)(\s|\d|$)/i;
+const norm=s=>(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+const title=s=>(s||'').toLowerCase().replace(/(^|\s|-)([a-zà-ú])/g,(m,a,b)=>a+b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E)\b/g,w=>w.toLowerCase());
+function expand(r){for(const [re,to] of ABBR) if(re.test(r)) return r.replace(re,to);return r}
+function parseLine(line,city){
+  let raw=line.trim(); if(!raw) return null;
+  let nome='';const pm=raw.match(/\(\s*para:?\s*([^)]*)\)/i);if(pm){nome=pm[1].trim();raw=raw.replace(pm[0],' ')}
+  let cep=''; raw=raw.replace(/\bcep:?\s*/i,'');
+  const cm=raw.match(/\b(\d{5})-?(\d{3})\b/); if(cm){cep=cm[1]+cm[2]; raw=raw.replace(cm[0],' ')}
+  let bairro='';
+  const bm=raw.match(/\bbairro:?\s+([^,;\-]+)/i); if(bm){bairro=bm[1].trim(); raw=raw.replace(bm[0],' ')}
+  let parts=raw.split(/\s*[,;]\s*|\s+[-–]\s+|\s*\|\s*/).map(s=>s.trim()).filter(Boolean);
+  const cn=norm(city);
+  parts=parts.filter(p=>{const n=norm(p).replace(/\/[a-z]{2}$/,'');return !(/^[A-Za-z]{2}$/.test(p)||(cn&&n===cn)||/^brasil$/i.test(p))});
+  let rua='',numero='',comp=[],rest=[];
+  for(const p of parts){
+    if(!rua && (STREET.test(p)||(!/^\d/.test(p)&&!COMP.test(p)&&rest.length===0&&!numero))){
+      const nm=p.match(/^(.*?)[\s,]+(?:n[º°o]?\.?\s*)?(\d+[a-z]?|s\/?n)$/i);
+      if(nm&&nm[1]&&/\S\s+\S/.test(nm[1].trim())){rua=nm[1];numero=nm[2]} else rua=p; continue}
+    if(!numero&&/^(n[º°o]?\.?\s*)?(\d+[a-z]?|s\/?n)$/i.test(p)){numero=p.replace(/^n[º°o]?\.?\s*/i,'');continue}
+    if(COMP.test(p)){comp.push(p);continue}
+    rest.push(p)}
+  if(!bairro&&rest.length) bairro=rest[0];
+  rua=expand(rua.replace(/\s+/g,' ')).trim();
+  return {line:line.trim(),nome,rua:title(rua),numero:numero.toUpperCase(),comp:comp.join(', '),bairro:title(bairro),cep}
+}
+function hav(a,b){const R=6371,t=x=>x*Math.PI/180,dl=t(b.lat-a.lat),dg=t(b.lng-a.lng);const h=Math.sin(dl/2)**2+Math.cos(t(a.lat))*Math.cos(t(b.lat))*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function pathLen(start,seq,back){let d=0,p=start;for(const s of seq){d+=hav(p,s);p=s}if(back&&seq.length)d+=hav(p,start);return d}
+function nn(start,pts){const left=pts.slice(),out=[];let p=start;while(left.length){let bi=0,bd=1/0;left.forEach((q,i)=>{const d=hav(p,q);if(d<bd){bd=d;bi=i}});p=left.splice(bi,1)[0];out.push(p)}return out}
+function twoOpt(start,seq,back,lo=0,hi=seq.length-1){
+  if(hi-lo<2) return seq; let s=seq.slice(),better=true,guard=0;
+  const P=i=>i<0?start:(i>=s.length?(back?start:null):s[i]);
+  const dd=(a,b)=>(a&&b)?hav(a,b):0;
+  while(better&&guard++<60){better=false;
+    for(let i=lo;i<hi;i++)for(let j=i+1;j<=hi;j++){
+      const a=P(i-1),b=s[i],c=s[j],d=P(j+1);
+      const before=dd(a,b)+dd(c,d),after=dd(a,c)+dd(b,d);
+      if(after+1e-9<before){const r=s.slice(i,j+1).reverse();s.splice(i,r.length,...r);better=true}}}
+  return s}
+const NUMW={um:1,uma:1,dois:2,duas:2,tres:3,quatro:4,cinco:5,seis:6,sete:7,oito:8,nove:9,dez:10,onze:11,doze:12,treze:13,quatorze:14,catorze:14,quinze:15,dezesseis:16,dezessete:17,dezoito:18,dezenove:19,vinte:20,trinta:30,primeiro:1};
+const TYPES={rua:'rua',r:'rua',avenida:'avenida',av:'avenida',avda:'avenida',travessa:'travessa',trav:'travessa',tv:'travessa',alameda:'alameda',al:'alameda',praca:'praca',pca:'praca',pc:'praca',rodovia:'rodovia',rod:'rodovia',estrada:'estrada',estr:'estrada',est:'estrada',beco:'beco',bc:'beco',largo:'largo',lgo:'largo',ladeira:'ladeira',lad:'ladeira',viela:'viela',servidao:'servidao'};
+const ABRV={dr:'doutor',dra:'doutora',prof:'professor',profa:'professora',cel:'coronel',gen:'general',sen:'senador',dep:'deputado',pres:'presidente',eng:'engenheiro',sta:'santa',sto:'santo',s:'sao',sr:'senhor',sra:'senhora',nsa:'nossa',ns:'nossa',n:'nossa',maj:'major',ten:'tenente',cap:'capitao',mal:'marechal',alm:'almirante',des:'desembargador',ver:'vereador',pe:'padre',fr:'frei',jd:'jardim',jdm:'jardim',jds:'jardins',vl:'vila',pq:'parque',res:'residencial',conj:'conjunto',cj:'conjunto',cjto:'conjunto',lot:'loteamento',ch:'chacara',st:'setor',nucl:'nucleo',bo:'bairro'};
+const STOPW=new Set(['de','da','do','das','dos','e','d']);
+function nameKey(str,isStreet){
+  let t=norm(str).replace(/[^a-z0-9 ]+/g,' ').split(' ').filter(Boolean);let type='';
+  if(isStreet&&t.length>1&&TYPES[t[0]]){type=TYPES[t[0]];t=t.slice(1)}
+  if(!isStreet&&t.length>1&&t[0]==='bairro')t=t.slice(1);
+  t=t.map((w,i)=>NUMW[w]!=null?String(NUMW[w]):((ABRV[w]&&(w.length>1||i<t.length-1))?ABRV[w]:w));
+  const keep=t.filter((w,i)=>!(STOPW.has(w)&&i<t.length-1&&t.length>1));
+  const out=[];for(const w of keep){const prev=out[out.length-1];if(/^\d0$/.test(prev||'')&&/^[1-9]$/.test(w))out[out.length-1]=String(+prev+ +w);else out.push(w)}
+  return {type,name:out.join(' ')}}
+function lev(a,b){if(a===b)return 0;const m=a.length,n=b.length;let p=Array.from({length:n+1},(_,j)=>j);
+  for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
+function similar(a,b){if(a===b)return true;if(/\d/.test(a)||/\d/.test(b))return false;const L=Math.max(a.length,b.length),d=lev(a,b);return (d===1&&L>=6)||(d===2&&L>=20)}
+const FULLT=/^(rua|avenida|travessa|alameda|praça|praca|rodovia|estrada|beco|largo|ladeira|viela|servidão|servidao)\b/i;
+function cluster(names,isStreet){
+  const cl=[];const idx=new Array(names.length).fill(-1);
+  names.forEach((n,i)=>{if(!n)return;const k=nameKey(n,isStreet);if(!k.name)return;
+    let ci=cl.findIndex(c=>(c.type===k.type||!c.type||!k.type)&&similar(c.name,k.name));
+    if(ci<0){cl.push({type:k.type,name:k.name,m:[]});ci=cl.length-1}const c=cl[ci];if(!c.type)c.type=k.type;c.m.push(i);idx[i]=ci});
+  const out=names.slice(),vars=names.map(()=>[]);
+  const sc=v=>[isStreet&&FULLT.test(v)?1:0,/\.|\b(jd|vl|pq|av|r|dr|prof|sta|sto|cel)\b/i.test(v)?0:1,/[à-ú]/i.test(v)?1:0,v.length];
+  for(const c of cl){const kc=new Map(),kn=i=>nameKey(names[i],isStreet).name;c.m.forEach(i=>kc.set(kn(i),(kc.get(kn(i))||0)+1));
+    const top=Math.max(...kc.values());const cnt=new Map();c.m.forEach(i=>cnt.set(names[i],(cnt.get(names[i])||0)+1));
+    const best=[...cnt.keys()].filter(x=>kc.get(nameKey(x,isStreet).name)===top).sort((a,b)=>{const A=sc(a),B=sc(b);return B[0]-A[0]||B[1]-A[1]||cnt.get(b)-cnt.get(a)||B[2]-A[2]||B[3]-A[3]})[0];
+    const v=[...cnt.keys()].filter(x=>x!==best);c.m.forEach(i=>{out[i]=best;vars[i]=v})}
+  return {out,vars}}
+function unify(stops){
+  const b=cluster(stops.map(s=>s.bairro),false);
+  stops.forEach((s,i)=>{s.bairro=b.out[i]||'';s.bairroVars=b.vars[i]});
+  const by=new Map();stops.forEach(s=>{const k=norm(s.bairro);if(!by.has(k))by.set(k,[]);by.get(k).push(s)});
+  for(const list of by.values()){const r=cluster(list.map(s=>s.rua),true);list.forEach((s,i)=>{s.rua=r.out[i]||'';s.ruaVars=r.vars[i]})}
+  return stops}
+const numOf=s=>parseInt(s.numero,10);
+function sortList(stops,bord){const bi=s=>{const k=bord?bord.indexOf(norm(s.bairro)):-1;return k<0?1e6:k};return stops.slice().sort((a,b)=>bi(a)-bi(b)||(a.bairro||'~').localeCompare(b.bairro||'~','pt')||(a.rua||'').localeCompare(b.rua||'','pt')||((numOf(a)||0)-(numOf(b)||0)))}
+function byKey(list,f){const m=new Map();for(const s of list){const k=f(s);if(!m.has(k))m.set(k,[]);m.get(k).push(s)}
+  return [...m.entries()].map(([k,items])=>({k,items,lat:items.reduce((x,s)=>x+s.lat,0)/items.length,lng:items.reduce((x,s)=>x+s.lng,0)/items.length}))}
+function order(start,stops,mode,back){
+  if(!stops.length) return [];
+  if(mode!=='bairro') return twoOpt(start,nn(start,stops),back);
+  const ordB=twoOpt(start,nn(start,byKey(stops,s=>norm(s.bairro)||'~')),back);
+  let out=[],p=start;
+  for(const b of ordB){const rs=byKey(b.items,s=>norm(s.rua)||'~');
+    while(rs.length){let bi=0,bd=1/0;rs.forEach((r,i)=>{const d=Math.min(...r.items.map(s=>hav(p,s)));if(d<bd){bd=d;bi=i}});
+      const r=rs.splice(bi,1)[0];let seq;
+      if(r.items.some(s=>isNaN(numOf(s))))seq=nn(p,r.items);
+      else{seq=r.items.slice().sort((a,b)=>numOf(a)-numOf(b));if(hav(p,seq[seq.length-1])<hav(p,seq[0]))seq.reverse()}
+      out=out.concat(seq);p=out[out.length-1]}}
+  return out}
+function groups(stops){
+  const by=new Map();
+  const V=new Map();stops.forEach((s,i)=>{const b=s.bairro||'Sem bairro';if(!by.has(b))by.set(b,new Map());const m=by.get(b);const r=s.rua||'Sem rua';if(!m.has(r))m.set(r,[]);m.get(r).push({n:i+1,num:s.numero});(s.ruaVars||[]).forEach(v=>{const k=b+'|'+r;if(!V.has(k))V.set(k,new Set());V.get(k).add(v)});(s.bairroVars||[]).forEach(v=>{if(!V.has(b))V.set(b,new Set());V.get(b).add(v)})});
+  return [...by.entries()].sort((a,b)=>a[0].localeCompare(b[0],'pt')).map(([b,m])=>({bairro:b,ruas:[...m.entries()].sort((a,b)=>a[0].localeCompare(b[0],'pt')).map(([r,l])=>({rua:r,itens:l,vars:[...(V.get(b+'|'+r)||[])]})),vars:[...(V.get(b)||[])],total:[...m.values()].reduce((x,l)=>x+l.length,0)}))}
+function gmLinks(start,seq,back){
+  const pts=seq.slice();if(back&&start)pts.push(start);const out=[];let from=start,i=0;
+  const f=p=>p.q!=null?p.q:p.lat.toFixed(6)+','+p.lng.toFixed(6);
+  while(i<pts.length){const chunk=pts.slice(i,i+9);const dest=chunk[chunk.length-1];const way=chunk.slice(0,-1);
+    out.push({from:i+1,to:i+chunk.length,url:'https://www.google.com/maps/dir/?api=1&travelmode=driving'+(from?'&origin='+encodeURIComponent(f(from)):'')+'&destination='+encodeURIComponent(f(dest))+(way.length?'&waypoints='+encodeURIComponent(way.map(f).join('|')):'')});
+    from=dest;i+=chunk.length}
+  return out}
+const PHONE=/(tel|telefone|fone|cel|celular)\b|\(?\b\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b/i;
+const STOP=/(remetente|^de\s*:|pedido|order|rastreio|tracking|peso|weight|volume|nota fiscal|nf-?e|data de|codigo|shopee|xpress|spx|mercado ?envios|coleta)/;
+function joinAddr(lines){let out='';for(const l of lines){if(!out)out=l;else if(/[,\-–]$/.test(out))out+=' '+l;else out+=', '+l}return out.replace(/\s*,\s*,/g,',').replace(/\s+/g,' ').trim()}
+function readLabel(text){
+  const L=text.split(/\n+/).map(s=>s.replace(/[|_~*«»"“”]+/g,' ').replace(/\s+/g,' ').trim()).filter(s=>s.length>1);
+  const N=L.map(norm);
+  let i=N.findIndex(l=>/destinatario|recebedor|^para\s*:/.test(l));
+  let block;
+  if(i>=0){let end=N.findIndex((l,j)=>j>i&&STOP.test(l));if(end<0)end=Math.min(L.length,i+9);
+    const first=L[i].replace(/^.*?(destinat[aá]rio|recebedor|para)\s*:?\s*/i,'').trim();
+    block=(first?[first]:[]).concat(L.slice(i+1,end))}
+  else{const s=L.findIndex(l=>STREET.test(l)&&/\d/.test(l));if(s<0)return null;block=L.slice(Math.max(0,s-1),s+5)}
+  let nome='',addr=[],cep='';
+  for(const l of block){
+    if(PHONE.test(l)&&!/\d{5}-?\d{3}/.test(l)&&!STREET.test(l))continue;
+    const c=l.match(/\b(\d{5})-?(\d{3})\b/);
+    const nm=l.replace(/^(nome|destinat[aá]rio)\s*:?\s*/i,'').trim();
+    if(!nome&&!addr.length&&!STREET.test(nm)&&!/\d/.test(nm)&&/^[A-Za-zÀ-ÿ'.\s]{5,}$/.test(nm)&&nm.split(/\s+/).length>=2){nome=title(nm);continue}
+    if(STREET.test(l)||addr.length||c)addr.push(c?l.replace(/\bcep:?\s*/i,''):l);
+    if(c){cep=c[1]+'-'+c[2];break}}
+  if(!addr.length)return nome?{nome,endereco:'',cep}:null;
+  return {nome,endereco:joinAddr(addr),cep}}
+function labelLine(r){return (r.endereco||'').trim()+(r.nome?' (Para: '+r.nome.trim()+')':'')}
+const fmtMin=m=>{m=Math.round(m);return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')}
+window.RC={unify,sortList,nameKey,similar,parseLine,hav,pathLen,nn,twoOpt,order,groups,gmLinks,readLabel,labelLine,norm,fmtMin,title};
+}
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const {unify,sortList,parseLine,order,groups,gmLinks,readLabel,labelLine,norm,fmtMin,pathLen}=window.RC;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLORS=['#00463c','#c8371e','#2d6cdf','#8a4fd1','#d17a00','#0f8a6a','#b0336b','#5b6b00','#1b7fa3','#7a4b2a'];
+const store={get(k,d){try{const v=localStorage.getItem('rot.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rot.'+k,JSON.stringify(v))}catch(e){}}};
+const SAMPLE=['Rua das Acácias, 120 - Centro','Avenida Brasil, 455, apto 302 - Jardim Primavera','R. Sete de Setembro 88 - Centro','Rua dos Ipês, 15 - Vila Nova','Travessa Boa Esperança, 7 - Jardim Primavera','Rua das Acácias, 310 - Centro'];
+let blocked=false;
+const warn=()=>{if(blocked)return;blocked=true;$('warn').classList.add('on');for(const id of ['map','estNote'])$(id).hidden=true;document.querySelector('.figs').hidden=true;$('go').textContent='Organizar lista'};
+document.addEventListener('securitypolicyviolation',e=>{if(/nominatim|osrm|viacep|tile\.openstreetmap|jsdelivr|tessdata/.test(e.blockedURI||''))warn()});
+
+for(const id of ['city','uf','start','addrs','mode','stopmin']){const el=$(id);const v=store.get(id,null);if(v!=null)el.value=v;el.addEventListener('change',()=>store.set(id,el.value))}
+if(!$('addrs').value) $('addrs').value=SAMPLE.join('\n');
+const backEl=$('back');backEl.checked=store.get('back',false);backEl.onchange=()=>store.set('back',backEl.checked);
+
+let map=null,layer=null;
+if(window.L){map=L.map('map',{zoomControl:true}).setView([-15.8,-47.9],4);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+  layer=L.layerGroup().addTo(map)}
+else $('map').textContent='O mapa não carregou.';
+
+const cache=store.get('geo',{});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let lastNom=0;
+async function getJSON(url){try{const r=await fetch(url,{headers:{'Accept-Language':'pt-BR'}});if(!r.ok)throw new Error('http '+r.status);return await r.json()}catch(e){if(e instanceof TypeError)warn();throw e}}
+async function nom(params){
+  const key=JSON.stringify(params);if(cache[key]!==undefined)return cache[key];
+  const wait=1100-(Date.now()-lastNom);if(wait>0)await sleep(wait);lastNom=Date.now();
+  const q=new URLSearchParams({format:'jsonv2',addressdetails:'1',limit:'1',countrycodes:'br',...params});
+  const j=await getJSON('https://nominatim.openstreetmap.org/search?'+q);
+  const hit=j&&j[0]?{lat:+j[0].lat,lng:+j[0].lon,a:j[0].address||{}}:null;
+  cache[key]=hit;store.set('geo',cache);return hit}
+async function viacep(cep){const key='cep'+cep;if(cache[key]!==undefined)return cache[key];
+  let v=null;try{const j=await getJSON('https://viacep.com.br/ws/'+cep+'/json/');if(j&&!j.erro)v={rua:j.logradouro,bairro:j.bairro,city:j.localidade,uf:j.uf}}catch(e){if(blocked)throw e}
+  cache[key]=v;store.set('geo',cache);return v}
+async function geocode(p,city,uf){
+  if(p.cep){const v=await viacep(p.cep);if(v){if(!p.bairro&&v.bairro){p.bairro=v.bairro;p.fonte='cep'}if(!p.rua&&v.rua)p.rua=v.rua;if(!city&&v.city){city=v.city;uf=uf||v.uf}}}
+  const state=uf||'';
+  const tries=[];
+  if(p.rua&&p.numero&&!/s\/?n/i.test(p.numero))tries.push([{street:p.numero+' '+p.rua,city,state,country:'Brasil'},'número']);
+  if(p.rua)tries.push([{street:p.rua,city,state,country:'Brasil'},'rua']);
+  if(p.rua&&p.bairro)tries.push([{q:[p.rua,p.bairro,city,state].filter(Boolean).join(', ')},'rua']);
+  if(p.bairro)tries.push([{q:[p.bairro,city,state].filter(Boolean).join(', ')},'bairro']);
+  for(const [params,prec] of tries){
+    if(params.city!==undefined&&!params.city)delete params.city;if(params.state!==undefined&&!params.state)delete params.state;
+    const h=await nom(params);
+    if(h){const a=h.a;if(!p.bairro){p.bairro=a.suburb||a.neighbourhood||a.quarter||a.city_district||'';if(p.bairro)p.fonte='mapa'}return {...p,lat:h.lat,lng:h.lng,prec}}}
+  return {...p,lat:null,lng:null,prec:'não achei'}}
+async function osrm(start,seq,back){
+  const pts=[start,...seq];if(back)pts.push(start);let km=0,sec=0,geo=[];
+  for(let i=0;i<pts.length-1;i+=89){const ch=pts.slice(i,i+90);
+    const j=await getJSON('https://router.project-osrm.org/route/v1/driving/'+ch.map(p=>p.lng.toFixed(6)+','+p.lat.toFixed(6)).join(';')+'?overview=full&geometries=geojson');
+    if(!j||j.code!=='Ok')throw new Error('rota');km+=j.routes[0].distance/1000;sec+=j.routes[0].duration;geo=geo.concat(j.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]))}
+  return {km,min:sec/60,geo}}
+
+let current=null;
+function parseAll(){const city=$('city').value.trim();return unify($('addrs').value.split('\n').map(l=>parseLine(l,city)).filter(p=>p&&(p.rua||p.bairro)).map(p=>({...p,fonte:p.bairro?'etiqueta':''})))}
+const doneKey=()=>{let h=0;for(const c of norm($('addrs').value))h=(h*31+c.charCodeAt(0))|0;return 'done.'+h};
+function render(st){
+  current=st;const {stops,start,back}=st;const done=store.get(doneKey(),{});
+  const bairros=[...new Set(stops.map(s=>s.bairro||'Sem bairro'))].sort((a,b)=>a.localeCompare(b,'pt'));
+  const col=b=>COLORS[bairros.indexOf(b||'Sem bairro')%COLORS.length];
+  $('stops').innerHTML=stops.map((s,i)=>`<li class="${done[s.line]?'done':''}"><span class="num" style="background:${col(s.bairro)}">${i+1}</span>
+    <span class="addr">${s.nome?`<span class="dest">${esc(s.nome)}</span>`:''}<b>${esc(s.rua||'Rua não lida')}${s.numero?', '+esc(s.numero):''}${s.comp?' ('+esc(s.comp)+')':''}</b>
+    <small>${esc(s.bairro||'Sem bairro')}${s.fonte==='mapa'?' (bairro pelo mapa, a etiqueta não trazia)':s.fonte==='cep'?' (bairro pelo CEP, a etiqueta não trazia)':''}${s.prec&&s.prec!=='número'?` · <span class="${s.prec==='não achei'?'bad':''}">${s.prec==='não achei'?'endereço não encontrado no mapa':'posição aproximada pela '+esc(s.prec)}</span>`:''}</small></span>
+    <label class="check" title="Entregue"><input type="checkbox" data-i="${i}" ${done[s.line]?'checked':''} aria-label="Entregue"></label></li>`).join('');
+  $('groups').innerHTML=(st.ordered?groups(stops):bairroSeq(stops).map(b=>groups(stops).find(g=>g.bairro===b)).filter(Boolean)).map(g=>`<section><h3><span>${esc(g.bairro)}${g.vars.length?`<small style="display:block;font:400 13px Inter,sans-serif">também escrito: ${g.vars.map(esc).join(', ')}</small>`:''}</span><span style="color:${col(g.bairro==='Sem bairro'?'':g.bairro)}">${g.total}</span></h3>${st.ordered?'':`<div class="bm"><button type="button" data-mv="-1" data-b="${esc(g.bairro)}">Subir bairro</button><button type="button" data-mv="1" data-b="${esc(g.bairro)}">Descer bairro</button></div>`}<ul>${g.ruas.map(r=>`<li>${esc(r.rua)}${r.vars.length?` <small>(também escrita: ${r.vars.map(esc).join(', ')})</small>`:''}: ${r.itens.map(x=>(st.ordered?'parada '+x.n:'')+(x.num?(st.ordered?' (nº '+esc(x.num)+')':'nº '+esc(x.num)):'')).join(', ')||r.itens.length+' entrega(s)'}</li>`).join('')}</ul></section>`).join('');
+  $('fStops').textContent=stops.length;
+  $('fKm').textContent=st.km!=null?st.km.toFixed(1).replace('.',',')+' km':'–';
+  $('fDrive').textContent=st.drive!=null?fmtMin(st.drive):'–';
+  $('fTotal').textContent=st.drive!=null?fmtMin(st.drive+stops.length*(+$('stopmin').value||0)):'–';
+  $('estNote').textContent=st.est?'Distância e tempo estimados em linha reta (o serviço de trajeto não respondeu).':'';
+  const ok=stops.filter(s=>s.lat!=null);
+  if(st.ordered&&start&&ok.length)$('gm').innerHTML=gmLinks(start,ok,back).map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener">Google Maps: paradas ${l.from} a ${l.to>ok.length?ok.length+' e volta':l.to}</a>`).join('');
+  else if(!st.ordered&&stops.length){const sv=$('start').value.trim();const q=stops.map(s=>({q:addrText(s)}));
+    $('gm').innerHTML=gmLinks(sv?{q:sv+(/\d+\.\d+\s*,/.test(sv)?'':', '+[$('city').value.trim(),$('uf').value.trim()].filter(Boolean).join(' '))}:null,q,false).map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener">Abrir no Google Maps: paradas ${l.from} a ${l.to}</a>`).join('')}
+  else $('gm').innerHTML='';
+  if(!map)return;layer.clearLayers();
+  const ll=[];
+  if(start&&start.lat!=null){L.marker([start.lat,start.lng],{icon:L.divIcon({className:'',html:'<div class="pin start">P</div>',iconSize:[30,30],iconAnchor:[15,15]})}).bindTooltip('Partida').addTo(layer);ll.push([start.lat,start.lng])}
+  stops.forEach((s,i)=>{if(s.lat==null)return;L.marker([s.lat,s.lng],{icon:L.divIcon({className:'',html:`<div class="pin" style="background:${col(s.bairro)}">${i+1}</div>`,iconSize:[30,30],iconAnchor:[15,15]})}).bindTooltip(document.createTextNode((i+1)+'. '+(s.nome?s.nome+' · ':'')+(s.rua||'')+(s.numero?', '+s.numero:'')+' - '+(s.bairro||''))).addTo(layer);ll.push([s.lat,s.lng])});
+  if(st.geo&&st.geo.length)L.polyline(st.geo,{color:'#ff6f59',weight:5,opacity:.85}).addTo(layer);
+  else if(ll.length>1&&st.ordered)L.polyline(back?[...ll,ll[0]]:ll,{color:'#ff6f59',weight:3,dashArray:'6 6'}).addTo(layer);
+  if(ll.length)map.fitBounds(ll,{padding:[30,30],maxZoom:16})}
+
+$('stops').addEventListener('change',e=>{const i=e.target.dataset.i;if(i==null||!current)return;const d=store.get(doneKey(),{});const s=current.stops[+i];if(e.target.checked)d[s.line]=1;else delete d[s.line];store.set(doneKey(),d);e.target.closest('li').classList.toggle('done',e.target.checked)});
+$('clearDone').onclick=()=>{store.set(doneKey(),{});if(current)render(current)};
+function addrText(s){const c=$('city').value.trim(),u=$('uf').value.trim();return [(s.rua||'')+(s.numero&&!/s\/?n/i.test(s.numero)?' '+s.numero:''),s.bairro,c,u].filter(Boolean).join(', ')}
+function bairroSeq(stops){const out=[];for(const s of stops){const b=s.bairro||'Sem bairro';if(!out.includes(b))out.push(b)}return out}
+$('groups').addEventListener('click',e=>{const b=e.target.closest('button[data-mv]');if(!b||!current)return;
+  const seq=bairroSeq(current.stops).map(x=>norm(x==='Sem bairro'?'':x));const k=norm(b.dataset.b==='Sem bairro'?'':b.dataset.b);const i=seq.indexOf(k),j=i+(+b.dataset.mv);
+  if(i<0||j<0||j>=seq.length)return;[seq[i],seq[j]]=[seq[j],seq[i]];store.set('bord',seq);$('group').click();
+  const nb=[...$('groups').querySelectorAll('button[data-mv="'+b.dataset.mv+'"]')].find(x=>norm(x.dataset.b)===norm(b.dataset.b));if(nb)nb.focus()});
+$('group').onclick=()=>{const stops=sortList(parseAll(),store.get('bord',[]));render({stops,ordered:false});$('progress').textContent=stops.length+' endereços organizados por bairro e rua, como está na etiqueta. Use Subir e Descer bairro para pôr na ordem do seu caminho.'};
+$('copy').onclick=async()=>{if(!current)return;const t=current.stops.map((s,i)=>`${i+1}. ${s.nome?s.nome+': ':''}${s.rua}${s.numero?', '+s.numero:''}${s.comp?' ('+s.comp+')':''} - ${s.bairro||'sem bairro'}`).join('\n');
+  try{await navigator.clipboard.writeText(t);$('progress').textContent='Lista copiada.'}catch(e){$('progress').textContent='Não consegui copiar aqui. Selecione a lista e copie à mão.'}};
+$('here').onclick=()=>{if(!navigator.geolocation){$('progress').textContent='Este navegador não informa a localização.';return}
+  $('progress').textContent='Pegando sua localização...';
+  navigator.geolocation.getCurrentPosition(p=>{$('start').value=p.coords.latitude.toFixed(6)+', '+p.coords.longitude.toFixed(6);store.set('start',$('start').value);$('progress').textContent='Partida marcada na sua localização.'},()=>{$('progress').textContent='Não consegui a localização. Digite o endereço de partida.'},{enableHighAccuracy:true,timeout:15000})};
+
+$('go').onclick=async()=>{
+  const btn=$('go');const prog=$('progress');
+  if(blocked){$('group').click();prog.textContent='Neste link não há mapa: organizei por bairro e rua. Ajuste a ordem dos bairros e use os botões do Google Maps para navegar.';return}
+  btn.disabled=true;
+  try{
+    const city=$('city').value.trim(),uf=$('uf').value.trim().toUpperCase();
+    if(!city){prog.textContent='Informe a cidade antes, para a busca dos endereços não se perder em outra cidade.';return}
+    const ps=parseAll();if(!ps.length){prog.textContent='Nenhum endereço na lista.';return}
+    const sv=$('start').value.trim();let start=null;
+    const cm=sv.match(/^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$/);
+    if(cm)start={lat:+cm[1],lng:+cm[2]};
+    else if(sv){prog.textContent='Buscando o ponto de partida...';const g=await geocode(parseLine(sv,city),city,uf);if(g.lat!=null)start={lat:g.lat,lng:g.lng}}
+    const out=[];
+    for(let i=0;i<ps.length;i++){prog.textContent=`Buscando endereço ${i+1} de ${ps.length}...`;out.push(await geocode(ps[i],city,uf))}
+    unify(out);const ok=out.filter(s=>s.lat!=null),miss=out.filter(s=>s.lat==null);
+    if(!ok.length){prog.textContent='Não achei nenhum endereço no mapa. Confira a cidade e o formato das linhas.';render({stops:out,ordered:false});return}
+    if(!start){start={lat:ok[0].lat,lng:ok[0].lng};prog.textContent='Sem ponto de partida: comecei pela primeira entrega.'}
+    const back=backEl.checked;
+    const seq=order(start,ok,$('mode').value,back);
+    let km,drive,geo=null,est=false;
+    try{prog.textContent='Calculando o trajeto pelas ruas...';const r=await osrm(start,seq,back);km=r.km;drive=r.min;geo=r.geo}
+    catch(e){km=pathLen(start,seq,back)*1.35;drive=km/25*60;est=true}
+    render({stops:[...seq,...miss],start,back,ordered:true,km,drive,geo,est});
+    prog.textContent=`Rota pronta com ${seq.length} paradas.`+(miss.length?` ${miss.length} endereço(s) não encontrado(s) ficaram no fim da lista para você conferir.`:'');
+  }catch(e){prog.textContent=blocked?'Os serviços de mapa estão bloqueados nesta visualização.':'Algo falhou na busca: '+(e.message||e)+'. Tente de novo em instantes.'}
+  finally{btn.disabled=false}};
+
+let tess=null;
+function loadTess(){if(window.Tesseract)return Promise.resolve();if(tess)return tess;
+  tess=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=res;s.onerror=()=>{tess=null;rej(new Error('leitor'))};document.head.appendChild(s)});return tess}
+function prep(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file);const im=new Image();
+  im.onload=()=>{const k=Math.min(2.5,2000/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+    const x=c.getContext('2d');x.drawImage(im,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height),p=d.data;let lo=255,hi=0;
+    for(let i=0;i<p.length;i+=4){const g=p[i]*.299+p[i+1]*.587+p[i+2]*.114;p[i]=g;if(g<lo)lo=g;if(g>hi)hi=g}
+    const r=Math.max(1,hi-lo);for(let i=0;i<p.length;i+=4){const g=Math.max(0,Math.min(255,(p[i]-lo)*255/r));p[i]=p[i+1]=p[i+2]=g}
+    x.putImageData(d,0,0);res({canvas:c,url:u})};im.onerror=()=>rej(new Error('imagem'));im.src=u})}
+let reviewItems=[];
+function renderReview(){const box=$('review');box.hidden=!reviewItems.length;
+  $('rvList').innerHTML=reviewItems.map((r,i)=>`<div class="rv"><img alt="Foto da etiqueta ${i+1}" src="${esc(r.url)}">
+   <div><label for="rvN${i}">Destinatário</label><input type="text" id="rvN${i}" data-k="nome" data-i="${i}" value="${esc(r.nome)}" placeholder="Nome não lido">
+   <label for="rvE${i}">Endereço</label><input type="text" id="rvE${i}" data-k="endereco" data-i="${i}" value="${esc(r.endereco)}" placeholder="Endereço não lido: digite">
+   ${r.cep?`<small>CEP lido: ${esc(r.cep)}</small>`:''}
+   <details><summary>Texto lido da foto</summary><pre>${esc(r.raw)}</pre></details></div></div>`).join('')}
+$('rvList').addEventListener('input',e=>{const t=e.target;if(t.dataset.i==null)return;reviewItems[+t.dataset.i][t.dataset.k]=t.value});
+$('rvDrop').onclick=()=>{reviewItems.forEach(r=>URL.revokeObjectURL(r.url));reviewItems=[];renderReview();$('progress').textContent='Leituras descartadas.'};
+$('rvAdd').onclick=()=>{const ok=reviewItems.filter(r=>r.endereco.trim());if(!ok.length){$('progress').textContent='Nenhuma etiqueta com endereço para adicionar.';return}
+  const ta=$('addrs');const cur=ta.value.trim();const sample=cur===SAMPLE.join('\n');
+  ta.value=(sample?'':cur+(cur?'\n':''))+ok.map(r=>labelLine({...r,endereco:r.endereco.replace(/\s*\(para:[^)]*\)/ig,'')})).join('\n');store.set('addrs',ta.value);
+  const skipped=reviewItems.length-ok.length;reviewItems.forEach(r=>URL.revokeObjectURL(r.url));reviewItems=[];renderReview();$('group').click();
+  $('progress').textContent=`${ok.length} entrega(s) adicionada(s) à lista.`+(skipped?` ${skipped} sem endereço ficaram de fora.`:'')+' Toque em Montar rota quando terminar.'};
+let worker=null;
+async function getWorker(){if(worker)return worker;await loadTess();worker=await Tesseract.createWorker('por');return worker}
+let reading=false;
+async function readFiles(files){
+  files=files.filter(f=>/^image\//.test(f.type)||/\.(jpe?g|png|webp|heic|bmp)$/i.test(f.name));const prog=$('progress');
+  if(!files.length){prog.textContent='Nenhuma foto encontrada no que você escolheu.';return}
+  if(blocked){prog.textContent='Neste link a leitura das fotos fica bloqueada. Ela funciona no arquivo do roteirizador aberto no navegador.';return}
+  if(reading){prog.textContent='Espere terminar a leitura das fotos anteriores.';return}
+  reading=true;let n=0,fail=0;
+  try{prog.textContent='Carregando o leitor de etiquetas (só na primeira vez demora)...';const w=await getWorker();
+    for(let i=0;i<files.length;i++){prog.textContent=`Lendo etiqueta ${i+1} de ${files.length}...`;
+      try{const {canvas,url}=await prep(files[i]);const r=await w.recognize(canvas);const text=(r.data&&r.data.text)||'';
+        const lab=readLabel(text)||{nome:'',endereco:'',cep:''};if(lab.endereco)n++;
+        reviewItems.push({...lab,raw:text.trim(),url});renderReview()}
+      catch(err){fail++}}
+    prog.textContent=`Li ${files.length} foto(s) e achei o endereço em ${n}.`+(fail?` ${fail} não abriram (formato de imagem que o navegador não lê).`:'')+' Confira em Etiquetas lidas e toque em Adicionar à lista.'}
+  catch(err){warn();prog.textContent='Não consegui carregar o leitor de etiquetas aqui.'}
+  finally{reading=false}}
+$('pics').onchange=e=>{const f=[...e.target.files];e.target.value='';if(f.length)readFiles(f)};
+const drop=$('drop');
+drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over')});
+drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
+drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');readFiles([...(e.dataTransfer?.files||[])])});
+
+$('group').click();
+$('progress').textContent='Lista de exemplo agrupada. Informe a cidade e toque em Montar rota.';
+
+if(window.claude&&window.claude.use){
+  window.claude.use('downloads').then(d=>{if(!d)return;const b=$('dl');b.hidden=false;
+    b.onclick=async()=>{try{const t=await (await fetch('roteirizador-entregas.html')).text();await d.save({filename:'roteirizador-entregas.html',data:t});$('dlmsg').textContent='Arquivo salvo. Abra ele no navegador.'}catch(err){$('dlmsg').textContent='O download não foi feito. Peça o arquivo na conversa.'}}}).catch(()=>{})}
+}
+</script>
+</body>
+</html>
