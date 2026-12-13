@@ -529,12 +529,14 @@ async function ocr(w,canvas,psm){return (await ocrData(w,canvas,psm)).text||''}
 function rotCanvas(im,deg){const W=im.naturalWidth||im.width,H=im.naturalHeight||im.height,c=document.createElement('canvas');
   const side=deg===90||deg===270;c.width=side?H:W;c.height=side?W:H;const x=c.getContext('2d');
   x.translate(c.width/2,c.height/2);x.rotate(deg*Math.PI/180);x.drawImage(im,-W/2,-H/2);return c}
-function goodWords(d){if(Array.isArray(d.words)&&d.words.length)return d.words.filter(x=>x.confidence>75&&/[A-Za-zÀ-ÿ]{3,}|\d{3,}/.test(x.text||'')).length;
-  return (d.text||'').split(/\s+/).filter(t=>/^[A-Za-zÀ-ÿ]{4,}$/.test(t)).length}
+const KW=/^(destinat|bairro|cep|pedido|remetente|shopee|danfe|simplificado|etiqueta|rua|avenida|bar[aã]o|cocais|minas|gerais|coleta|s[eé]rie|emiss[aã]o|sku|total|items|deadline|envio|previsto|ag[eê]ncia)/i;
+function goodWords(d){if(Array.isArray(d.words)&&d.words.length){const ws=d.words.filter(x=>x.confidence>60);
+    return ws.filter(x=>x.confidence>75&&/[A-Za-zÀ-ÿ]{3,}|\d{3,}/.test(x.text||'')).length+6*ws.filter(x=>KW.test(norm(x.text||'').replace(/[^a-z]/g,''))).length}
+  return (d.text||'').split(/\s+/).filter(t=>/^[A-Za-zÀ-ÿ]{4,}$/.test(t)).length+6*(d.text||'').split(/\s+/).filter(t=>KW.test(norm(t).replace(/[^a-z]/g,''))).length}
 async function orient(w,im){let best=null;
   for(const deg of [0,180,90,270]){const src=deg?rotCanvas(im,deg):im;const b=findLabel(src);
     let sc=0;try{sc=goodWords(await ocrData(w,grayCrop(src,b,900,1,true),'11'))}catch(e){}
-    if(!best||sc>best.sc)best={src,b,sc,deg};if(sc>=2)break}
+    if(!best||sc>best.sc)best={src,b,sc,deg};if(sc>=14)break}
   return best}
 async function readPhoto(file,w){const {im,u}=await loadImg(file);
   try{const o=await orient(w,im);const src=o.src,b=o.b;
