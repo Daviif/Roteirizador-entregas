@@ -263,12 +263,13 @@ const ESTADOS={ac:'acre',al:'alagoas',ap:'amapa',am:'amazonas',ba:'bahia',ce:'ce
 const ESTN=new Set(Object.values(ESTADOS).filter(n=>n!=='para'&&n!=='sao paulo'&&n!=='rio de janeiro'));
 const PART=new Set(['de','da','do','das','dos','e']);
 function cleanLine(s){return s.replace(/shopee|spx\s*express|xpress/ig,' ').replace(/[|_~*«»"“”\[\]{}<>=©®°º]+/g,' ').replace(/\s+/g,' ').trim()}
-function trimTail(s){const t=s.split(' ');while(t.length>1){const w=t[t.length-1],p=t[t.length-2];if(/^[^A-Za-zÀ-ÿ0-9]+$/.test(w)||(/^[A-ZÀ-Ý]{1,2}$/.test(w)&&!/\d/.test(p))||/^[a-z]$/.test(w))t.pop();else break}return t.join(' ').replace(/[\s,;:.\-]+$/,'')}
+function trimTail(s){const t=s.split(' ');while(t.length>1){const w=t[t.length-1],p=t[t.length-2];if(/^[^A-Za-zÀ-ÿ0-9]+$/.test(w)||(/^[A-ZÀ-Ý]{1,2}$/.test(w)&&!/\d/.test(p))||/^[a-z]{1,2}$/.test(w))t.pop();else break}return t.join(' ').replace(/[\s,;:.\-]+$/,'')}
 function strictCep(s){const m=(s||'').match(/\b(\d{5})\s?-\s?(\d{3})\b/)||(s||'').match(/\b(\d{5})(\d{3})\b/);return m?m[1]+'-'+m[2]:''}
 function cleanName(s,lone){
   let raw=s.replace(/^.*?(destinat[aá]rio|recebedor|para)\s*:?\s*/i,'').replace(/^(nome)\s*:?\s*/i,'');
   let t=raw.split(' ').filter(w=>/^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’.-]*$/.test(w));
   t=t.map((w,i)=>/^(pe|oe|ce|ue|De)$/.test(w)&&t[i+1]&&/^[A-ZÀ-Ý]/.test(t[i+1])&&(i>0||t.length>2)?'de':w);
+  const cut=t.findIndex((w,i)=>i>=2&&w.length===1&&!PART.has(w.toLowerCase()));if(cut>0)t=t.slice(0,cut);
   const allCaps=t.length&&t.every(w=>w===w.toUpperCase());
   if(!allCaps)while(t.length&&(/^[A-ZÀ-Ý]{2,4}$/.test(t[0])||(t[0].length<=2&&!PART.has(t[0].toLowerCase()))))t.shift();
   while(t.length&&/^[a-z]{1,2}$/.test(t[t.length-1])&&!PART.has(t[t.length-1]))t.pop();
@@ -278,7 +279,7 @@ function cleanName(s,lone){
   const big=t.filter(w=>w.length>=3).length;
   if(big<2)return '';
   return title(t.join(' '))}
-const NUMP=/^(n[º°o]?\.?\s*)?(\d{1,5}[a-z]?|s\/?n)$/i;
+const NUMP=/^(n[º°o]?\.?\s*)?(\d{1,5}\s?[a-z]?|s\/?n)$/i;
 function cleanStreet(s){
   let t=s.split(' ');
   const k=t.slice(0,4).findIndex(w=>STREET.test(' '+w+' '));
@@ -287,7 +288,8 @@ function cleanStreet(s){
   return t.join(' ')}
 function addrParts(line,hasBairro){
   const parts=line.split(/\s*[,;]\s*|\s+[-–]\s+|(?<=\d)\.\s+/).map(x=>x.trim().replace(/[.:;]+$/,'')).filter(Boolean);if(!parts.length)return {rua:'',numero:'',comp:''};
-  let rua=cleanStreet(parts[0]),numero='',comp=[],i=1;
+  let rua=cleanStreet(parts[0]),numero='',comp=[],i=1,inB='';
+  const bm=rua.match(/^(.*\S)\s+b?a[i1l]{1,2}r[rt]?[rt]?o\s*[:;.]?\s+(.+)$/i);if(bm&&/\S\s+\S/.test(bm[1])){rua=bm[1];inB=bm[2]}
   const nm=rua.match(/^(.*\S)\s+(?:n[º°o]?\.?\s*)?(\d{1,5}[a-z]?)$/i);if(nm&&/\S\s+\S/.test(nm[1])){rua=nm[1];numero=nm[2]}
   else{const nm2=rua.match(/^(.*?[A-Za-zÀ-ÿ]{3,}.*?)\s+(\d{1,5})[.\s]+([A-Za-zÀ-ÿ].*)$/);if(nm2){rua=cleanStreet(nm2[1]);numero=nm2[2];parts.splice(1,0,nm2[3])}}
   for(;i<parts.length;i++){const p=parts[i];
@@ -295,7 +297,7 @@ function addrParts(line,hasBairro){
     if(COMP.test(p)){comp.push(trimTail(p));continue}
     if(!hasBairro&&numero)comp.push('__'+p);
     if(numero||hasBairro)break}
-  return {rua:trimTail(rua),numero:numero.toUpperCase(),comp:comp.filter(c=>!c.startsWith('__')).join(', '),rest:comp.filter(c=>c.startsWith('__')).map(c=>c.slice(2))}}
+  return {rua:trimTail(rua),inB,numero:numero.toUpperCase(),comp:comp.filter(c=>!c.startsWith('__')).join(', '),rest:comp.filter(c=>c.startsWith('__')).map(c=>c.slice(2))}}
 function readLabel(text){
   const L=String(text||'').split(/\n+/).map(cleanLine).filter(s=>s.length>1);
   const N=L.map(norm);
@@ -310,8 +312,10 @@ function readLabel(text){
   const isAddr=l=>STREET.test(l)||/[A-Za-zÀ-ÿ]{3,}[^,]*,\s*(n[º°o]?\.?\s*)?\d{1,5}\b/.test(l)||(/[A-Za-zÀ-ÿ]{3,}.*\s\d{1,5}[.,]?\s+[A-Za-zÀ-ÿ]{3,}/.test(l)&&/\b(minas|gerais|bahia|goias|parana|cocais)\b|,.*,/.test(norm(l))&&!CEPL.test(l)&&!BAIRRO.test(l));
   const lim=bi>=0?bi:(ci>=0?ci:B.length);
   let ai=-1;for(let j=(h<0?0:1);j<lim;j++){if(isAddr(B[j])&&!PHONE.test(B[j].replace(/\d{5}-?\d{3}/,''))){ai=j;break}}
-  if(ai<0&&h<0){const s=L.findIndex(isAddr);if(s<0)return null;return readLabel('DESTINATARIO\n'+L.slice(Math.max(0,s-2)).join('\n'))}
+  let late=-1;if(ai<0){const rem=N.findIndex((l,j)=>j>from&&/remetente/.test(l));for(let j=from+1;j<(rem<0?L.length:rem);j++){if(j>=from&&j<end)continue;if(isAddr(L[j])&&!STOP.test(N[j])&&!PHONE.test(L[j].replace(/\d{5}-?\d{3}/,''))){late=j;break}}}
+  if(ai<0&&h<0&&late<0){const s=L.findIndex(isAddr);if(s<0)return null;return readLabel('DESTINATARIO\n'+L.slice(Math.max(0,s-2)).join('\n'))}
   let addrLine='',a={rua:'',numero:'',comp:'',rest:[]};
+  if(late>=0){const nx=L[late+1]&&/^[A-Za-zÀ-ÿ\s,]{3,20}$/.test(L[late+1])&&!STOP.test(N[late+1])?', '+L[late+1]:'';addrLine=L[late]+nx;a=addrParts(addrLine,bi>=0)}
   if(ai>=0){const stop=bi>ai?bi:(ci>ai?ci:Math.min(B.length,ai+3));
     const lines=B.slice(ai,stop).filter(l=>!(PHONE.test(l)&&!STREET.test(l)));
     addrLine=lines.join(', ').replace(/,\s*,/g,',');a=addrParts(addrLine,bi>=0);
@@ -319,9 +323,10 @@ function readLabel(text){
   const nameZone=B.slice(h<0?Math.max(0,ai-2):0,ai>=0?ai:Math.min(B.length,3));
   const lone=(nameZone.map(l=>l.trim()).find(l=>/^[A-Za-zÀ-ÿ]{3,}$/.test(l)&&!HDR.test(norm(l)))||'');
   const loneT=lone?lone[0].toUpperCase()+lone.slice(1):'';
-  let nome='';let best=-1;
+  let nome='';let best=-Infinity;
   nameZone.forEach((l,j)=>{if(/\d/.test(l.replace(/^.*?destinat\S*/i,''))&&!(j===0&&h>=0))return;const c=cleanName(l,loneT);if(!c)return;
     const sc=c.split(' ').filter(w=>w.length>=3).length*10+c.length-20*(nameZone.length-1-j);if(sc>best){best=sc;nome=c}});
+  if(!bairro&&a.inB)bairro=trimTail(a.inB);
   let guess=false;if(!bairro&&a.rest&&a.rest.length){const r=a.rest.find(x=>!ESTN.has(norm(x))&&!/^[A-Za-z]{2}$/.test(x));if(r){bairro=trimTail(r);guess=true}}
   if(!a.rua&&!bairro&&!nome)return null;
   const rua=title(expand(a.rua));
@@ -506,8 +511,9 @@ function findLabel(im){const W=im.naturalWidth||im.width,H=im.naturalHeight||im.
   for(let i=0;i<n;i++){if(seen[i]||g[i]<=th)continue;let hd=0,tl=0;q[tl++]=i;seen[i]=1;let x0=w,y0=h,x1=0,y1=0;
     while(hd<tl){const j=q[hd++],xx=j%w,yy=(j/w)|0;if(xx<x0)x0=xx;if(xx>x1)x1=xx;if(yy<y0)y0=yy;if(yy>y1)y1=yy;
       const nb=[xx>0?j-1:-1,xx<w-1?j+1:-1,j-w,j+w];for(const m of nb)if(m>=0&&m<n&&!seen[m]&&g[m]>th){seen[m]=1;q[tl++]=m}}
-    if(!top||tl>top.n)top={n:tl,x0,y0,x1,y1}}
-  if(!top||top.n<n*.08)return full;
+    if(tl>=n*.03){let tr=0;for(let yy=y0;yy<=y1;yy++){let prev=g[yy*w+x0]>th;for(let xx=x0+1;xx<=x1;xx++){const b2=g[yy*w+xx]>th;if(b2!==prev)tr++;prev=b2}}
+      const sc=tl*(tr/((x1-x0+1)*(y1-y0+1))+.002);if(!top||sc>top.sc)top={n:tl,sc,x0,y0,x1,y1}}}
+  if(!top||top.n<n*.05)return full;
   const r={x:top.x0/k,y:top.y0/k,w:(top.x1-top.x0+1)/k,h:(top.y1-top.y0+1)/k};
   return (r.w>W*.95&&r.h>H*.95)?full:r}
 function grayCrop(im,r,target,maxK,byMax){const k=Math.min(maxK,target/Math.max(1,byMax?Math.max(r.w,r.h):r.w));const c=document.createElement('canvas');
