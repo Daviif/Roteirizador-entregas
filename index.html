@@ -181,12 +181,15 @@ function parseLine(line,city){
   return {line:line.trim(),nome,rua:title(rua),numero:numero.toUpperCase(),comp:comp.join(', '),bairro:title(bairro),cep}
 }
 function hav(a,b){const R=6371,t=x=>x*Math.PI/180,dl=t(b.lat-a.lat),dg=t(b.lng-a.lng);const h=Math.sin(dl/2)**2+Math.cos(t(a.lat))*Math.cos(t(b.lat))*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+let DIST=null;function setDist(f){DIST=f}
+function D(a,b){if(a.items||b.items){const A=a.items||[a],B=b.items||[b];let m=1/0;for(const x of A)for(const y of B){const d=D(x,y);if(d<m)m=d}return m}
+  if(DIST&&a._i!=null&&b._i!=null){const d=DIST(a._i,b._i);if(d!=null&&isFinite(d))return d}return hav(a,b)}
 function pathLen(start,seq,back){let d=0,p=start;for(const s of seq){d+=hav(p,s);p=s}if(back&&seq.length)d+=hav(p,start);return d}
-function nn(start,pts){const left=pts.slice(),out=[];let p=start;while(left.length){let bi=0,bd=1/0;left.forEach((q,i)=>{const d=hav(p,q);if(d<bd){bd=d;bi=i}});p=left.splice(bi,1)[0];out.push(p)}return out}
+function nn(start,pts){const left=pts.slice(),out=[];let p=start;while(left.length){let bi=0,bd=1/0;left.forEach((q,i)=>{const d=D(p,q);if(d<bd){bd=d;bi=i}});p=left.splice(bi,1)[0];out.push(p)}return out}
 function twoOpt(start,seq,back,lo=0,hi=seq.length-1){
   if(hi-lo<2) return seq; let s=seq.slice(),better=true,guard=0;
   const P=i=>i<0?start:(i>=s.length?(back?start:null):s[i]);
-  const dd=(a,b)=>(a&&b)?hav(a,b):0;
+  const dd=(a,b)=>(a&&b)?D(a,b):0;
   while(better&&guard++<60){better=false;
     for(let i=lo;i<hi;i++)for(let j=i+1;j<=hi;j++){
       const a=P(i-1),b=s[i],c=s[j],d=P(j+1);
@@ -237,10 +240,10 @@ function order(start,stops,mode,back){
   const ordB=twoOpt(start,nn(start,byKey(stops,s=>norm(s.bairro)||'~')),back);
   let out=[],p=start;
   for(const b of ordB){const rs=byKey(b.items,s=>norm(s.rua)||'~');
-    while(rs.length){let bi=0,bd=1/0;rs.forEach((r,i)=>{const d=Math.min(...r.items.map(s=>hav(p,s)));if(d<bd){bd=d;bi=i}});
+    while(rs.length){let bi=0,bd=1/0;rs.forEach((r,i)=>{const d=Math.min(...r.items.map(s=>D(p,s)));if(d<bd){bd=d;bi=i}});
       const r=rs.splice(bi,1)[0];let seq;
       if(r.items.some(s=>isNaN(numOf(s))))seq=nn(p,r.items);
-      else{seq=r.items.slice().sort((a,b)=>numOf(a)-numOf(b));if(hav(p,seq[seq.length-1])<hav(p,seq[0]))seq.reverse()}
+      else{seq=r.items.slice().sort((a,b)=>numOf(a)-numOf(b));if(D(p,seq[seq.length-1])<D(p,seq[0]))seq.reverse()}
       out=out.concat(seq);p=out[out.length-1]}}
   return out}
 function groups(stops){
@@ -388,7 +391,7 @@ function findIn(text,names,withNum){
 function nameNear(lines,at){let best='',bs=-1;for(let j=at-1;j>=Math.max(0,at-3);j--){const l=lines[j];if(!l||STOP.test(norm(l))||/\d{3}/.test(l))continue;const c=cleanName(l,'');if(!c)continue;const sc=c.split(' ').filter(x=>x.length>=3).length*10-(at-j)*8;if(sc>bs){bs=sc;best=c}}return best}
 function labelLine(r){return (r.endereco||'').trim()+(r.nome?' (Para: '+r.nome.trim()+')':'')}
 const fmtMin=m=>{m=Math.round(m);return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')}
-window.RC={findIn,nameNear,unify,sortList,nameKey,similar,parseLine,hav,pathLen,nn,twoOpt,order,groups,gmLinks,readLabel,mergeLabels,matchStreet,labelAddr,labelLine,norm,fmtMin,title,ESTADOS};
+window.RC={setDist,findIn,nameNear,unify,sortList,nameKey,similar,parseLine,hav,pathLen,nn,twoOpt,order,groups,gmLinks,readLabel,mergeLabels,matchStreet,labelAddr,labelLine,norm,fmtMin,title,ESTADOS};
 }
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -441,6 +444,12 @@ async function geocode(p,city,uf){
     const h=await nom(params);
     if(h){const a=h.a;if(!p.bairro){p.bairro=a.suburb||a.neighbourhood||a.quarter||a.city_district||'';if(p.bairro)p.fonte='mapa'}return {...p,lat:h.lat,lng:h.lng,prec}}}
   return {...p,lat:null,lng:null,prec:'não achei'}}
+async function realDist(start,ok){
+  const pts=[start,...ok];if(pts.length<3||pts.length>100)return false;
+  const j=await getJSON('https://router.project-osrm.org/table/v1/driving/'+pts.map(p=>p.lng.toFixed(6)+','+p.lat.toFixed(6)).join(';')+'?annotations=distance');
+  if(!j||j.code!=='Ok'||!j.distances)return false;const M=j.distances;
+  pts.forEach((p,i)=>{p._i=i});
+  RC.setDist((i,k)=>{const a=M[i]&&M[i][k],b=M[k]&&M[k][i];if(a==null&&b==null)return null;return ((a==null?b:a)+(b==null?a:b))/2000});return true}
 async function osrm(start,seq,back){
   const pts=[start,...seq];if(back)pts.push(start);let km=0,sec=0,geo=[];
   for(let i=0;i<pts.length-1;i+=89){const ch=pts.slice(i,i+90);
@@ -511,12 +520,13 @@ $('go').onclick=async()=>{
     if(!ok.length){prog.textContent='Não achei nenhum endereço no mapa. Confira a cidade e o formato das linhas.';render({stops:out,ordered:false});return}
     if(!start){start={lat:ok[0].lat,lng:ok[0].lng};prog.textContent='Sem ponto de partida: comecei pela primeira entrega.'}
     const back=backEl.checked;
-    const seq=order(start,ok,$('mode').value,back);
+    let real=false;try{prog.textContent='Medindo a distância pelas ruas entre as entregas...';start={...start};real=await realDist(start,ok)}catch(e){real=false}
+    const seq=order(start,ok,$('mode').value,back);RC.setDist(null);
     let km,drive,geo=null,est=false;
     try{prog.textContent='Calculando o trajeto pelas ruas...';const r=await osrm(start,seq,back);km=r.km;drive=r.min;geo=r.geo}
     catch(e){km=pathLen(start,seq,back)*1.35;drive=km/25*60;est=true}
     render({stops:[...seq,...miss],start,back,ordered:true,km,drive,geo,est});
-    prog.textContent=`Rota pronta com ${seq.length} paradas.`+(miss.length?` ${miss.length} endereço(s) não encontrado(s) ficaram no fim da lista para você conferir.`:'');
+    prog.textContent=`Rota pronta com ${seq.length} paradas`+(real?', na ordem pela distância nas ruas.':ok.length>99?', na ordem pela linha reta: com mais de 99 entregas não dá para medir pelas ruas.':', na ordem pela linha reta: não consegui medir pelas ruas agora.')+(miss.length?` ${miss.length} endereço(s) não encontrado(s) ficaram no fim da lista para você conferir.`:'');
   }catch(e){prog.textContent=blocked?'Os serviços de mapa estão bloqueados nesta visualização.':'Algo falhou na busca: '+(e.message||e)+'. Tente de novo em instantes.'}
   finally{btn.disabled=false}};
 
