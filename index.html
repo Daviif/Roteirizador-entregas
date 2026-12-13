@@ -444,12 +444,18 @@ async function geocode(p,city,uf){
     const h=await nom(params);
     if(h){const a=h.a;if(!p.bairro){p.bairro=a.suburb||a.neighbourhood||a.quarter||a.city_district||'';if(p.bairro)p.fonte='mapa'}return {...p,lat:h.lat,lng:h.lng,prec}}}
   return {...p,lat:null,lng:null,prec:'não achei'}}
-async function realDist(start,ok){
-  const pts=[start,...ok];if(pts.length<3||pts.length>100)return false;
-  const j=await getJSON('https://router.project-osrm.org/table/v1/driving/'+pts.map(p=>p.lng.toFixed(6)+','+p.lat.toFixed(6)).join(';')+'?annotations=distance');
-  if(!j||j.code!=='Ok'||!j.distances)return false;const M=j.distances;
+async function realDist(start,ok,onStep){
+  const pts=[start,...ok],N=pts.length;if(N<3||N>300)return false;
+  const BS=50,blocks=[];for(let i=0;i<N;i+=BS)blocks.push([...Array(Math.min(BS,N-i)).keys()].map(k=>k+i));
+  const M=Array.from({length:N},()=>new Array(N).fill(null));const tot=blocks.length*blocks.length;let n=0;
+  for(const S of blocks)for(const T of blocks){const ids=S===T?S:S.concat(T);
+    const q=ids===S?'':'&sources='+S.map((_,k)=>k).join(';')+'&destinations='+T.map((_,k)=>k+S.length).join(';');
+    if(n)await sleep(300);n++;if(onStep)onStep(n,tot);
+    const j=await getJSON('https://router.project-osrm.org/table/v1/driving/'+ids.map(i=>pts[i].lng.toFixed(6)+','+pts[i].lat.toFixed(6)).join(';')+'?annotations=distance'+q);
+    if(!j||j.code!=='Ok'||!j.distances)return false;
+    const src=ids===S?S:S,dst=ids===S?S:T;j.distances.forEach((row,a)=>row.forEach((v,b)=>{M[src[a]][dst[b]]=v}))}
   pts.forEach((p,i)=>{p._i=i});
-  RC.setDist((i,k)=>{const a=M[i]&&M[i][k],b=M[k]&&M[k][i];if(a==null&&b==null)return null;return ((a==null?b:a)+(b==null?a:b))/2000});return true}
+  RC.setDist((i,k)=>{const a=M[i][k],b=M[k][i];if(a==null&&b==null)return null;return ((a==null?b:a)+(b==null?a:b))/2000});return true}
 async function osrm(start,seq,back){
   const pts=[start,...seq];if(back)pts.push(start);let km=0,sec=0,geo=[];
   for(let i=0;i<pts.length-1;i+=89){const ch=pts.slice(i,i+90);
@@ -520,13 +526,13 @@ $('go').onclick=async()=>{
     if(!ok.length){prog.textContent='Não achei nenhum endereço no mapa. Confira a cidade e o formato das linhas.';render({stops:out,ordered:false});return}
     if(!start){start={lat:ok[0].lat,lng:ok[0].lng};prog.textContent='Sem ponto de partida: comecei pela primeira entrega.'}
     const back=backEl.checked;
-    let real=false;try{prog.textContent='Medindo a distância pelas ruas entre as entregas...';start={...start};real=await realDist(start,ok)}catch(e){real=false}
+    let real=false;try{prog.textContent='Medindo a distância pelas ruas entre as entregas...';start={...start};real=await realDist(start,ok,(n,t)=>{if(t>1)prog.textContent=`Medindo a distância pelas ruas entre as entregas (parte ${n} de ${t})...`})}catch(e){real=false}
     const seq=order(start,ok,$('mode').value,back);RC.setDist(null);
     let km,drive,geo=null,est=false;
     try{prog.textContent='Calculando o trajeto pelas ruas...';const r=await osrm(start,seq,back);km=r.km;drive=r.min;geo=r.geo}
     catch(e){km=pathLen(start,seq,back)*1.35;drive=km/25*60;est=true}
     render({stops:[...seq,...miss],start,back,ordered:true,km,drive,geo,est});
-    prog.textContent=`Rota pronta com ${seq.length} paradas`+(real?', na ordem pela distância nas ruas.':ok.length>99?', na ordem pela linha reta: com mais de 99 entregas não dá para medir pelas ruas.':', na ordem pela linha reta: não consegui medir pelas ruas agora.')+(miss.length?` ${miss.length} endereço(s) não encontrado(s) ficaram no fim da lista para você conferir.`:'');
+    prog.textContent=`Rota pronta com ${seq.length} paradas`+(real?', na ordem pela distância nas ruas.':ok.length>299?', na ordem pela linha reta: com mais de 299 entregas não dá para medir pelas ruas.':', na ordem pela linha reta: não consegui medir pelas ruas agora.')+(miss.length?` ${miss.length} endereço(s) não encontrado(s) ficaram no fim da lista para você conferir.`:'');
   }catch(e){prog.textContent=blocked?'Os serviços de mapa estão bloqueados nesta visualização.':'Algo falhou na busca: '+(e.message||e)+'. Tente de novo em instantes.'}
   finally{btn.disabled=false}};
 
