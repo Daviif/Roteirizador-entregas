@@ -359,9 +359,36 @@ function matchStreet(rua,names){
   if(!best)return null;
   if(bs>=.95||(bs>=.7&&bs-second>=.06))return {name:best,score:bs};
   return null}
+function levMax(a,b,m){const la=a.length,lb=b.length;if(Math.abs(la-lb)>m)return m+1;let p=new Array(lb+1);for(let j=0;j<=lb;j++)p[j]=j;
+  for(let i=1;i<=la;i++){const c=[i];let mn=i;const ai=a.charCodeAt(i-1);for(let j=1;j<=lb;j++){const v=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(ai===b.charCodeAt(j-1)?0:1));c[j]=v;if(v<mn)mn=v}if(mn>m)return m+1;p=c}return p[lb]}
+function findIn(text,names,withNum){
+  const keys=[],seen=new Set(),tri=new Map();for(const n of names){const k=nameKey(n,withNum);const ns=k.name.replace(/ /g,'');if(ns.length<6||seen.has(k.name))continue;seen.add(k.name);
+    const e={n,k:k.name,ns,c:k.name.split(' ').length,id:keys.length};keys.push(e);const ts=new Set();for(let i=0;i+3<=ns.length;i++)ts.add(ns.slice(i,i+3));e.nt=ts.size;for(const g of ts){if(!tri.has(g))tri.set(g,[]);tri.get(g).push(e.id)}}
+  if(!keys.length)return null;
+  const L=[...new Set(String(text||'').split(/\n+/).map(cleanLine).filter(x=>x.length>2))];
+  const tk=l=>norm(l).replace(/[^a-z0-9 ]+/g,' ').split(' ').filter(Boolean);
+  const meta=l=>BAIRRO.test(l)||CEPL.test(l)||STOP.test(norm(l))||/remetente/i.test(l);
+  const cand=[];L.forEach((l,i)=>{if(meta(l))return;const n0=tk(l).length;cand.push({t:tk(l),i,n0:1e9});if(L[i+1]&&!meta(L[i+1])){cand.push({t:tk(l+' '+L[i+1]),i,n0});cand.push({t:tk(l+L[i+1]),i,n0:n0-1})}});
+  const res=new Map();const cnt=new Int32Array(keys.length);
+  for(const c of cand){const t=c.t;
+    for(let a=0;a<t.length;a++)for(let z=a+1;z<=Math.min(t.length,a+6);z++){const w=t.slice(a,z),wn=w.join(''),wj=w.join(' ');if(/^\d+$/.test(wn)||wn.length<5)continue;
+      const typed=withNum&&!!TYPES[t[a-1]];
+      const ws=new Set();for(let i=0;i+3<=wn.length;i++)ws.add(wn.slice(i,i+3));const hit=[];
+      for(const g of ws){const l=tri.get(g);if(l)for(const id of l){if(!cnt[id])hit.push(id);cnt[id]++}}
+      for(const id of hit){const k=keys[id],h=cnt[id];cnt[id]=0;if(h<Math.max(2,Math.ceil(.25*k.nt)))continue;
+        if(Math.abs(wn.length-k.ns.length)>k.ns.length*.3)continue;if(z-a>1&&Math.abs(z-a-k.c)>1)continue;if(withNum&&k.c===1&&!typed)continue;
+        const M=Math.max(wn.length,k.ns.length),m=Math.floor(M*.3);const d=levMax(wn,k.ns,m);let base=d<=m?1-d/M:0;
+        if(base<.8){const M2=Math.max(wj.length,k.k.length),m2=Math.floor(M2*.3),d2=levMax(wj,k.k,m2);if(d2<=m2)base=Math.max(base,1-d2/M2)}
+        if(base<.7)continue;
+        let sc=base,num='';if(withNum){for(let q=z;q<Math.min(t.length,z+3);q++){if(/^\d{1,4}[a-z]?$/.test(t[q])){num=t[q]+(/^[a-h]$/.test(t[q+1]||'')?' '+t[q+1]:'');break}}if(num)sc+=.04}
+        if(typed)sc+=.03;sc+=Math.min(k.ns.length,20)*.005;
+        const prev=res.get(k.n);if(!prev||sc>prev.sc)res.set(k.n,{sc,base,name:k.n,numero:num.toUpperCase(),line:a>=c.n0?c.i+1:c.i,lines:L,seen:wj})}}}
+  const all=[...res.values()].sort((x,y)=>y.sc-x.sc);const b=all[0];if(!b)return null;
+  if(b.base>=.8||(b.base>=.7&&(!all[1]||b.sc-all[1].sc>=.06)))return b;return null}
+function nameNear(lines,at){let best='',bs=-1;for(let j=at-1;j>=Math.max(0,at-3);j--){const l=lines[j];if(!l||STOP.test(norm(l))||/\d{3}/.test(l))continue;const c=cleanName(l,'');if(!c)continue;const sc=c.split(' ').filter(x=>x.length>=3).length*10-(at-j)*8;if(sc>bs){bs=sc;best=c}}return best}
 function labelLine(r){return (r.endereco||'').trim()+(r.nome?' (Para: '+r.nome.trim()+')':'')}
 const fmtMin=m=>{m=Math.round(m);return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')}
-window.RC={unify,sortList,nameKey,similar,parseLine,hav,pathLen,nn,twoOpt,order,groups,gmLinks,readLabel,mergeLabels,matchStreet,labelAddr,labelLine,norm,fmtMin,title,ESTADOS};
+window.RC={findIn,nameNear,unify,sortList,nameKey,similar,parseLine,hav,pathLen,nn,twoOpt,order,groups,gmLinks,readLabel,mergeLabels,matchStreet,labelAddr,labelLine,norm,fmtMin,title,ESTADOS};
 }
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -544,7 +571,7 @@ async function readPhoto(file,w){const {im,u}=await loadImg(file);
     const cTop=grayCrop(src,box(b.y),2400,4),cLow=grayCrop(src,box(b.y+b.w*.06),2400,4);
     const texts=[await ocr(w,cTop,'6'),await ocr(w,cTop,'3'),await ocr(w,cLow,'6')];
     let rs=texts.map(t=>readLabel(t)),m=mergeLabels(rs);
-    if(!m||!m.rua){const t=await ocr(w,grayCrop(src,b,2000,2.5),'3');texts.push(t);rs.push(readLabel(t));m=mergeLabels(rs)}
+    {const t=await ocr(w,grayCrop(src,b,2000,2.5),'3');texts.push(t);if(!m||!m.rua){rs.push(readLabel(t));m=mergeLabels(rs)}}
     const url=await new Promise(res=>{try{cTop.toBlob(bl=>res(bl?URL.createObjectURL(bl):''),'image/jpeg',.75)}catch(e){res('')}});
     if(url)URL.revokeObjectURL(u);
     return {...(m||{nome:'',endereco:'',cep:''}),raw:texts.map(t=>t.trim()).filter(Boolean).join('\n\n'),url:url||u}}
@@ -558,16 +585,33 @@ async function streetList(city,uf){const key='ruas.'+norm(city)+'|'+norm(uf);if(
   if(!r.ok)throw new Error('http '+r.status);const j=await r.json();
   const names=[...new Set((j.elements||[]).map(e=>e.tags&&e.tags.name).filter(Boolean))];
   ruasMem[key]=names;if(names.length&&names.length<15000)store.set(key,names);return names}
+async function bairroList(city,uf){const key='bairros.'+norm(city)+'|'+norm(uf);if(ruasMem[key])return ruasMem[key];const c=store.get(key,null);if(c){ruasMem[key]=c;return c}
+  const area=/^[a-z]{2}$/i.test(uf)?'area["ISO3166-2"="BR-'+uf.toUpperCase()+'"]->.s;':'area["ISO3166-1"="BR"]["admin_level"="2"]->.s;';
+  const P='["place"~"^(suburb|neighbourhood|quarter|hamlet|village|isolated_dwelling)$"]["name"]';
+  const q='[out:json][timeout:40];'+area+'rel(area.s)["boundary"="administrative"]["admin_level"="8"]["name"~"^'+accRx(city)+'$",i];map_to_area->.c;(node(area.c)'+P+';way(area.c)'+P+';rel(area.c)'+P+';way(area.c)["landuse"="residential"]["name"];rel(area.c)["boundary"="administrative"]["admin_level"~"^(9|10)$"]["name"];);out tags;';
+  const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)});
+  if(!r.ok)throw new Error('http '+r.status);const j=await r.json();
+  const names=[...new Set((j.elements||[]).map(e=>e.tags&&e.tags.name).filter(Boolean))];
+  ruasMem[key]=names;if(names.length<5000)store.set(key,names);return names}
 async function fixStreets(items){let filled='';
-  for(const it of items){if(!it.rua)continue;
+  for(const it of items){
     let city=$('city').value.trim(),uf=$('uf').value.trim();
     if(!city&&it.cep){try{const v=await viacep(it.cep.replace(/\D/g,''));if(v&&v.city){city=v.city;uf=uf||v.uf||'';
       if(!$('city').value.trim()){$('city').value=city;store.set('city',city);if(!$('uf').value.trim()&&uf){$('uf').value=uf;store.set('uf',uf)}filled=city}}}catch(e){}}
     if(!city)continue;
     let names=null;try{names=await streetList(city,uf)}catch(e){continue}
-    const m=matchStreet(it.rua,names);
-    if(m&&norm(m.name)!==norm(it.rua)){const before=labelAddr(it);const ocrRua=it.rua;it.rua=m.name;
-      if(it.endereco===before)it.endereco=labelAddr(it);it.ocrRua=ocrRua}}
+    let bairros=[];try{bairros=await bairroList(city,uf)}catch(e){}
+    const before=labelAddr(it),edited=it.endereco&&it.endereco!==before;
+    const m=it.rua?matchStreet(it.rua,names):null;
+    if(m){if(norm(m.name)!==norm(it.rua)){it.ocrRua=it.rua;it.rua=m.name}}
+    else{const f=RC.findIn(it.raw,names,true);
+      if(f){const near=norm(f.lines.slice(Math.max(0,f.line-1),f.line+3).join(' ')),same=it.rua&&norm(it.rua).split(' ').filter(x=>x.length>=4).some(x=>near.includes(x));
+        it.ocrRua=it.rua||f.seen;it.rua=f.name;if(!same||(!it.numero&&f.numero))it.numero=f.numero||'';
+        if(!same){it.comp='';it.bairro='';it.guess=true;const nm=RC.nameNear(f.lines,f.line);if(nm)it.nome=nm;
+          it.cep='';for(const l of f.lines.slice(f.line,f.line+4)){const c=l.match(/\b(\d{5})[-\s.]?(\d{3})\b/);if(c){it.cep=c[1]+'-'+c[2];break}}}}}
+    if(bairros.length){const bm=it.bairro&&!it.guess?matchStreet(it.bairro,bairros):null;
+      if(bm)it.bairro=bm.name;else if(!it.bairro||it.guess){const fb=RC.findIn(it.raw,bairros,false);if(fb){it.bairro=fb.name;it.guess=false}}}
+    if(!edited)it.endereco=labelAddr(it)}
   return filled}
 let reviewItems=[];
 function renderReview(){const box=$('review');box.hidden=!reviewItems.length;
@@ -620,7 +664,7 @@ async function readFiles(files){
     for(let i=0;i<files.length;i++){prog.textContent=`Lendo etiqueta ${i+1} de ${files.length}...`;
       try{const lab=await readPhoto(files[i],w);if(lab.endereco)n++;reviewItems.push(lab);renderReview()}
       catch(err){fail++}}
-    const fresh=reviewItems.filter(r=>r.rua&&!r.checked);fresh.forEach(r=>r.checked=true);
+    const fresh=reviewItems.filter(r=>!r.checked);fresh.forEach(r=>r.checked=true);
     if(fresh.length){prog.textContent='Conferindo os nomes das ruas com o mapa da cidade...';const filled=await fixStreets(fresh);renderReview();
       if(filled)extra=` Preenchi a cidade com ${filled}, pelo CEP da etiqueta.`}
     prog.textContent=`Li ${files.length} foto(s) e achei o endereço em ${n}.`+(fail?` ${fail} não abriram (formato de imagem que o navegador não lê).`:'')+extra+' Confira em Etiquetas lidas e toque em Adicionar à lista.'}
